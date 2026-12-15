@@ -1,4 +1,5 @@
 import { FoodItem, FoodNutrient, NutritionColumn } from '../../domain/entities/FoodItem';
+import { normalizeNutrientName } from '../../domain/entities/NutrientCatalog';
 import { IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
 import { readFileAsArrayBuffer } from '../../infrastructure/supabase/readFileAsArrayBuffer';
 import { supabase } from '../../infrastructure/supabase/client';
@@ -63,7 +64,10 @@ function rowToFoodItem(row: FoodItemRow): FoodItem {
         name: row.name,
         brandOrSource: row.brand_or_source,
         nutritionColumns: nutrition.columns,
-        nutrients: nutrition.nutrients,
+        nutrients: nutrition.nutrients.map((nutrient) => ({
+            ...nutrient,
+            nutrientId: nutrient.nutrientId ?? null,
+        })),
         ingredients: row.ingredients,
         rawOcrText: row.raw_ocr_text,
         originalImagePath: row.original_image_path ?? null,
@@ -72,16 +76,51 @@ function rowToFoodItem(row: FoodItemRow): FoodItem {
     };
 }
 
-function firstLegacyNutrientAmount(item: FoodItem, aliases: string[], expectedUnit: string): number | null {
-    const normalize = (value: string) => value.toLocaleLowerCase('pt-BR')
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-    const accepted = new Set(aliases.map(normalize));
+const KJ_PER_KCAL = 4.184;
+
+function confirmedFirstColumnAmount(
+    item: FoodItem,
+    row: FoodNutrient | undefined,
+    expectedUnit: string,
+): number | null {
     const firstColumn = item.nutritionColumns[0];
     if (!firstColumn || firstColumn.basisUnit?.toLowerCase() !== 'g') return null;
-    const row = item.nutrients.find((nutrient) => accepted.has(normalize(nutrient.label)));
     const value = row?.values.find((candidate) => candidate.columnId === firstColumn.id);
     if (value?.certainty !== 'confirmed' || value.unit?.toLowerCase() !== expectedUnit) return null;
     return value.amount;
+}
+
+function firstLegacyNutrientAmount(
+    item: FoodItem,
+    nutrientId: string,
+    aliases: string[],
+    expectedUnit: string,
+): number | null {
+    const byId = item.nutrients.find((nutrient) => nutrient.nutrientId === nutrientId);
+    if (byId) {
+        return confirmedFirstColumnAmount(item, byId, expectedUnit);
+    }
+    const accepted = new Set(aliases.map(normalizeNutrientName));
+    const byLabel = item.nutrients.find((nutrient) => accepted.has(normalizeNutrientName(nutrient.label)));
+    return confirmedFirstColumnAmount(item, byLabel, expectedUnit);
+}
+
+function deriveLegacyCalories(item: FoodItem): number | null {
+    const kcal = firstLegacyNutrientAmount(
+        item,
+        'energy-kcal',
+        ['Calorias', 'Valor energético', 'Energia', 'Energia (kcal)'],
+        'kcal',
+    );
+    if (kcal !== null) return kcal;
+
+    const kjRow = item.nutrients.find((nutrient) => nutrient.nutrientId === 'energy-kj')
+        ?? item.nutrients.find((nutrient) => {
+            const normalized = normalizeNutrientName(nutrient.label);
+            return normalized === 'energia kj' || normalized === 'valor energetico kj';
+        });
+    const kj = confirmedFirstColumnAmount(item, kjRow, 'kj');
+    return kj === null ? null : kj / KJ_PER_KCAL;
 }
 
 function foodItemToRow(item: FoodItem, originalImagePath: string | null): Omit<FoodItemRow, 'created_at'> {
@@ -91,10 +130,20 @@ function foodItemToRow(item: FoodItem, originalImagePath: string | null): Omit<F
         name: item.name,
         brand_or_source: item.brandOrSource,
         serving_size_grams: firstColumn?.basisUnit?.toLowerCase() === 'g' ? firstColumn.basisAmount : null,
-        calories: firstLegacyNutrientAmount(item, ['Calorias', 'Valor energético'], 'kcal'),
-        protein_grams: firstLegacyNutrientAmount(item, ['Proteínas', 'Proteína'], 'g'),
-        carbs_grams: firstLegacyNutrientAmount(item, ['Carboidratos', 'Carboidrato'], 'g'),
-        fat_grams: firstLegacyNutrientAmount(item, ['Gorduras totais', 'Gordura total'], 'g'),
+        calories: deriveLegacyCalories(item),
+        protein_grams: firstLegacyNutrientAmount(item, 'proteins', ['Proteínas', 'Proteína'], 'g'),
+        carbs_grams: firstLegacyNutrientAmount(
+            item,
+            'carbohydrates',
+            ['Carboidratos', 'Carboidrato', 'Hidratos de carbono'],
+            'g',
+        ),
+        fat_grams: firstLegacyNutrientAmount(
+            item,
+            'fat',
+            ['Gorduras totais', 'Gordura total', 'Lípidos'],
+            'g',
+        ),
         ingredients: item.ingredients,
         raw_ocr_text: item.rawOcrText,
         nutrition_data: { columns: item.nutritionColumns, nutrients: item.nutrients },

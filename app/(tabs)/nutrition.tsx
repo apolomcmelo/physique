@@ -8,8 +8,8 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { FoodItem } from '../../src/domain/entities/FoodItem';
-import { derivePer100g } from '../../src/domain/entities/FoodItem';
+import { FoodItem, derivePer100g } from '../../src/domain/entities/FoodItem';
+import { ensureFoodNutrientsLinked } from '../../src/domain/use-cases/food/LinkFoodNutrients';
 import { Button } from '../../src/ui/components/Button';
 import { Card } from '../../src/ui/components/Card';
 import { EmptyState } from '../../src/ui/components/EmptyState';
@@ -24,7 +24,7 @@ import { formatMacroLine, formatNutrientValue } from '../food/format';
 import { navigateToFoodScan } from '../food/navigation';
 
 export default function NutritionScreen() {
-    const { foodRepo } = useRepositories();
+    const { foodRepo, nutrientCatalogRepo } = useRepositories();
 
     const [foods, setFoods] = useState<FoodItem[]>([]);
     const [loading, setLoading] = useState(true);
@@ -36,6 +36,7 @@ export default function NutritionScreen() {
             try {
                 setLoading(true);
                 setError(null);
+                await ensureFoodNutrientsLinked(foodRepo, nutrientCatalogRepo);
                 const data = await foodRepo.getFoodItems();
                 if (active) setFoods(data);
             } catch {
@@ -47,7 +48,7 @@ export default function NutritionScreen() {
 
         loadFoodItems();
         return () => { active = false; };
-    }, [foodRepo]));
+    }, [foodRepo, nutrientCatalogRepo]));
 
     if (loading) {
         return (

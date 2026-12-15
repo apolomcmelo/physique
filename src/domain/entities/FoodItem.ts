@@ -1,4 +1,11 @@
 import { generateId } from '../value-objects/UUID';
+import { getNutrientById } from './NutrientCatalog';
+
+const CUSTOM_NUTRIENT_ID_REGEX = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidNutrientCatalogId(id: string): boolean {
+    return getNutrientById(id) !== null || CUSTOM_NUTRIENT_ID_REGEX.test(id);
+}
 
 export type NutrientCertainty = 'confirmed' | 'uncertain' | 'unknown';
 export type NutrientOrigin = 'label' | 'manual' | 'derived';
@@ -21,6 +28,7 @@ export interface NutrientValue {
 
 export interface FoodNutrient {
     id: string;
+    nutrientId?: string | null;
     label: string;
     values: NutrientValue[];
 }
@@ -64,11 +72,21 @@ export function createFoodItem(params: CreateFoodItemParams): FoodItem {
     }
 
     const nutrientIds = new Set<string>();
+    const catalogIds = new Set<string>();
     for (const nutrient of params.nutrients) {
         if (!nutrient.id.trim() || nutrientIds.has(nutrient.id)) {
             throw new Error('Nutrient IDs must be non-empty and unique');
         }
         if (!nutrient.label.trim()) throw new Error('Nutrient label is required');
+        if (nutrient.nutrientId !== undefined && nutrient.nutrientId !== null) {
+            if (!isValidNutrientCatalogId(nutrient.nutrientId)) {
+                throw new Error('Invalid nutrient catalog ID');
+            }
+            if (catalogIds.has(nutrient.nutrientId)) {
+                throw new Error('Duplicate nutrient catalog ID');
+            }
+            catalogIds.add(nutrient.nutrientId);
+        }
         nutrientIds.add(nutrient.id);
         for (const value of nutrient.values) {
             if (!columnIds.has(value.columnId)) throw new Error('Nutrient value refers to an unknown basis');
@@ -87,6 +105,10 @@ export function createFoodItem(params: CreateFoodItemParams): FoodItem {
 
     return {
         ...params,
+        nutrients: params.nutrients.map((nutrient) => ({
+            ...nutrient,
+            nutrientId: nutrient.nutrientId ?? null,
+        })),
         id: generateId(),
         createdAt: new Date(),
     };

@@ -31,6 +31,10 @@ function parseFoodItem(raw: StoredFoodItem): FoodItem {
     if (isStructuredFoodItem(raw)) {
         return {
             ...raw,
+            nutrients: raw.nutrients.map((nutrient) => ({
+                ...nutrient,
+                nutrientId: nutrient.nutrientId ?? null,
+            })),
             originalImagePath: raw.originalImagePath ?? null,
             availableForPlanning: raw.availableForPlanning ?? true,
             createdAt: new Date(raw.createdAt),
@@ -51,6 +55,7 @@ function parseFoodItem(raw: StoredFoodItem): FoodItem {
         nutritionColumns: [column],
         nutrients: macros.map(([id, label, amount, unit]) => ({
             id,
+            nutrientId: null,
             label,
             values: [{
                 columnId: column.id,

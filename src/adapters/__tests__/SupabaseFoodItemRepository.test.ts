@@ -214,5 +214,135 @@ describe('SupabaseFoodItemRepository', () => {
             expect(mockReadFileAsArrayBuffer).toHaveBeenLastCalledWith('file:///corrected-label.jpg');
             expect(updated.originalImagePath).toBe('user-1/image-food.jpg');
         });
+
+        it('derives legacy macro columns by nutrientId first, including EU-named items and kJ-only energy', async () => {
+            const euItem: FoodItem = {
+                id: 'eu-food',
+                name: 'Iogurte Grego',
+                brandOrSource: null,
+                nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+                nutrients: [
+                    {
+                        id: 'r1',
+                        nutrientId: 'energy-kj',
+                        label: 'Energia (kJ)',
+                        values: [{
+                            columnId: '100g', amount: 418.4, unit: 'kJ', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'r2',
+                        nutrientId: 'fat',
+                        label: 'Lípidos',
+                        values: [{
+                            columnId: '100g', amount: 10, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'r3',
+                        nutrientId: 'carbohydrates',
+                        label: 'Hidratos de carbono',
+                        values: [{
+                            columnId: '100g', amount: 4, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'r4',
+                        nutrientId: 'proteins',
+                        label: 'Proteínas',
+                        values: [{
+                            columnId: '100g', amount: 9, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                ],
+                ingredients: null,
+                rawOcrText: null,
+                originalImagePath: null,
+                availableForPlanning: true,
+                createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            };
+            const euChain = buildChain();
+
+            await repo.saveFoodItem(euItem);
+
+            const euRow = euChain.insert.mock.calls[0][0];
+            expect(euRow.calories).toBeCloseTo(100, 5);
+            expect(euRow.fat_grams).toBe(10);
+            expect(euRow.carbs_grams).toBe(4);
+            expect(euRow.protein_grams).toBe(9);
+
+            // Prefers energy-kcal over energy-kj when both are present
+            const bothEnergyItem: FoodItem = {
+                ...euItem,
+                id: 'eu-both-energy',
+                nutrients: [
+                    ...euItem.nutrients,
+                    {
+                        id: 'r5',
+                        nutrientId: 'energy-kcal',
+                        label: 'Energia (kcal)',
+                        values: [{
+                            columnId: '100g', amount: 142, unit: 'kcal', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                ],
+            };
+            const bothChain = buildChain();
+            await repo.saveFoodItem(bothEnergyItem);
+            expect(bothChain.insert.mock.calls[0][0].calories).toBe(142);
+
+            // Legacy item without nutrientId still works via label fallback (including EU labels)
+            const legacyLabelItem: FoodItem = {
+                ...euItem,
+                id: 'legacy-labels',
+                nutrients: [
+                    {
+                        id: 'l1',
+                        label: 'Calorias',
+                        values: [{
+                            columnId: '100g', amount: 250, unit: 'kcal', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'l2',
+                        label: 'Lípidos',
+                        values: [{
+                            columnId: '100g', amount: 8, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'l3',
+                        label: 'Hidratos de carbono',
+                        values: [{
+                            columnId: '100g', amount: 30, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                    {
+                        id: 'l4',
+                        label: 'Proteínas',
+                        values: [{
+                            columnId: '100g', amount: 12, unit: 'g', dailyValuePercent: null,
+                            certainty: 'confirmed', origin: 'manual',
+                        }],
+                    },
+                ],
+            };
+            const legacyChain = buildChain();
+            await repo.saveFoodItem(legacyLabelItem);
+            expect(legacyChain.insert.mock.calls[0][0]).toMatchObject({
+                calories: 250,
+                fat_grams: 8,
+                carbs_grams: 30,
+                protein_grams: 12,
+            });
+        });
     });
 });

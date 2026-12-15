@@ -8,6 +8,7 @@ import { IPhotoRepository } from '../../domain/ports/PhotoRepository';
 import { IWeightRepository } from '../../domain/ports/WeightRepository';
 import { IWeightGoalRepository } from '../../domain/ports/WeightGoalRepository';
 import { IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
+import { INutrientCatalogRepository } from '../../domain/ports/NutrientCatalogRepository';
 
 interface Repositories {
     userRepo: IUserRepository;
@@ -19,6 +20,7 @@ interface Repositories {
     weightRepo: IWeightRepository;
     weightGoalRepo: IWeightGoalRepository;
     foodRepo: IFoodItemRepository;
+    nutrientCatalogRepo: INutrientCatalogRepository;
 }
 
 function createRepositories(): Repositories {
@@ -32,6 +34,7 @@ function createRepositories(): Repositories {
         const { LocalWeightRepository } = require('../../adapters/local/LocalWeightRepository');
         const { LocalWeightGoalRepository } = require('../../adapters/local/LocalWeightGoalRepository');
         const { LocalFoodItemRepository } = require('../../adapters/local/LocalFoodItemRepository');
+        const { LocalNutrientCatalogRepository } = require('../../adapters/local/LocalNutrientCatalogRepository');
         return {
             userRepo: new LocalUserRepository() as IUserRepository,
             workoutRepo: new LocalWorkoutRepository() as IWorkoutRepository,
@@ -42,6 +45,7 @@ function createRepositories(): Repositories {
             weightRepo: new LocalWeightRepository() as IWeightRepository,
             weightGoalRepo: new LocalWeightGoalRepository() as IWeightGoalRepository,
             foodRepo: new LocalFoodItemRepository() as IFoodItemRepository,
+            nutrientCatalogRepo: new LocalNutrientCatalogRepository() as INutrientCatalogRepository,
         };
     }
     const { SupabaseUserRepository } = require('../../adapters/supabase/SupabaseUserRepository');
@@ -53,6 +57,7 @@ function createRepositories(): Repositories {
     const { SupabaseWeightRepository } = require('../../adapters/supabase/SupabaseWeightRepository');
     const { SupabaseWeightGoalRepository } = require('../../adapters/supabase/SupabaseWeightGoalRepository');
     const { SupabaseFoodItemRepository } = require('../../adapters/supabase/SupabaseFoodItemRepository');
+    const { SupabaseNutrientCatalogRepository } = require('../../adapters/supabase/SupabaseNutrientCatalogRepository');
     return {
         userRepo: new SupabaseUserRepository() as IUserRepository,
         workoutRepo: new SupabaseWorkoutRepository() as IWorkoutRepository,
@@ -63,6 +68,7 @@ function createRepositories(): Repositories {
         weightRepo: new SupabaseWeightRepository() as IWeightRepository,
         weightGoalRepo: new SupabaseWeightGoalRepository() as IWeightGoalRepository,
         foodRepo: new SupabaseFoodItemRepository() as IFoodItemRepository,
+        nutrientCatalogRepo: new SupabaseNutrientCatalogRepository() as INutrientCatalogRepository,
     };
 }
 

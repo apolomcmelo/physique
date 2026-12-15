@@ -370,22 +370,19 @@ test.describe('authenticated user flows', () => {
         await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
         await expect(page.getByText('Importar Alimento', { exact: true })).toBeVisible();
         await page.getByPlaceholder('ex: Aveia Quaker').fill('Alimento E2E');
-        await page.getByPlaceholder('Por porção, por 100 g, por 100 ml...').fill('Porção');
-        await page.getByPlaceholder('Desconhecida').fill('12,5');
-        await page.getByPlaceholder('g, ml...').fill('g');
-        await page.getByPlaceholder('Valor 1').fill('123,5');
-        await page.getByPlaceholder('Valor 2').fill('2,5');
-        await page.getByPlaceholder('Valor 3').fill('10');
-        await page.getByPlaceholder('Valor 4').fill('1,5');
+        await page.getByPlaceholder('Por porção, por 100 g, por 100 ml...').first().fill('Porção');
+        await page.getByPlaceholder('Desconhecida').first().fill('12,5');
+        await page.getByPlaceholder('g, ml...').first().fill('g');
+        // UE template indices (1-based): 2=Energia (kcal), 3=Lípidos, 5=Hidratos de carbono, 8=Proteínas
+        await page.getByPlaceholder('Valor 2', { exact: true }).fill('123,5');
+        await page.getByPlaceholder('Valor 3', { exact: true }).fill('1,5');
+        await page.getByPlaceholder('Valor 5', { exact: true }).fill('10');
+        await page.getByPlaceholder('Valor 8', { exact: true }).fill('2,5');
         await page.getByText('+ Adicionar nutriente', { exact: true }).click();
-        await page.getByPlaceholder('Ex.: Vitamina C, Sódio, Açúcares totais').last().fill('Vitamina C');
-        await page.getByPlaceholder('Valor 5').fill('12');
-        await page.getByPlaceholder('g, mg, µg, kcal...').nth(0).fill('kcal');
-        await page.getByPlaceholder('g, mg, µg, kcal...').nth(1).fill('g');
-        await page.getByPlaceholder('g, mg, µg, kcal...').nth(2).fill('g');
-        await page.getByPlaceholder('g, mg, µg, kcal...').nth(3).fill('g');
-        await page.getByPlaceholder('g, mg, µg, kcal...').nth(4).fill('mg');
-        await page.getByPlaceholder('% VD').nth(4).fill('20');
+        await page.getByPlaceholder('Buscar nutriente (ex.: Vitamina C, Sódio, Lípidos)').fill('Vitamina C');
+        await page.getByText('Vitamina C', { exact: true }).click();
+        await page.getByPlaceholder('Valor 10', { exact: true }).fill('12');
+        await page.getByPlaceholder('% VR').nth(18).fill('20');
         await page.getByPlaceholder('Farinha de aveia, sal...').fill('Aveia integral, vitamina C');
         await page.getByText('Salvar Alimento', { exact: true }).click();
 
@@ -393,18 +390,61 @@ test.describe('authenticated user flows', () => {
         await page.goto('/nutrition');
         await expect(page.getByText('Alimento E2E', { exact: true })).toBeVisible();
         await expect(page.getByText('Energia 123,5 kcal • P 2,5g • C 10g • G 1,5g', { exact: true })).toBeVisible();
-        await expect(page.getByText('Porção: 12,5 g', { exact: true })).toBeVisible();
+        await expect(page.getByText('Porção: 12,5 g', { exact: false })).toBeVisible();
         await expect(page.getByText('Vitamina C: 12 mg (20% VD)', { exact: false })).toBeVisible();
         await expect(page.getByText('Ingredientes: Aveia integral, vitamina C', { exact: true })).toBeVisible();
         await expect(page.getByText('Disponível para planejamento', { exact: true })).toBeVisible();
 
         await page.getByText('Corrigir rótulo', { exact: true }).click();
         await expect(page.getByText('Corrigir Alimento', { exact: true })).toBeVisible();
-        await page.getByPlaceholder('Valor 5').fill('15');
+        await page.getByPlaceholder('Valor 10', { exact: true }).fill('15');
         await page.getByText('Salvar Correções', { exact: true }).click();
         await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
         await page.goBack();
         await expect(page.getByText('Vitamina C: 15 mg (20% VD)', { exact: false })).toBeVisible();
+    });
+
+    test('adds a food via the UE template with partial values, creates a custom nutrient, and picks it on a second food', async ({ page }) => {
+        await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
+        await expect(page.getByText('UE/Portugal', { exact: true })).toBeVisible();
+        await expect(page.getByText('Lípidos', { exact: true })).toBeVisible();
+        await expect(page.getByText('Sal', { exact: true })).toBeVisible();
+
+        await page.getByPlaceholder('ex: Aveia Quaker').fill('Queijo Curado E2E');
+        await page.getByPlaceholder('Valor 2', { exact: true }).fill('350');
+        await page.getByPlaceholder('Valor 8', { exact: true }).fill('25');
+
+        await page.getByText('+ Adicionar nutriente', { exact: true }).click();
+        await page.getByPlaceholder('Buscar nutriente (ex.: Vitamina C, Sódio, Lípidos)').fill('Vitamina K2');
+        await page.getByText('Criar «Vitamina K2»', { exact: true }).click();
+        await page.getByPlaceholder('Valor 10', { exact: true }).fill('45');
+        await page.getByPlaceholder('g, mg, µg, kcal...').nth(18).fill('µg');
+
+        await page.getByText('Salvar Alimento', { exact: true }).click();
+        await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
+
+        await page.goto('/nutrition');
+        await expect(page.getByText('Queijo Curado E2E', { exact: true })).toBeVisible();
+        await expect(page.getByText('Energia 350 kcal • P 25g • C — • G —', { exact: true })).toBeVisible();
+        await expect(page.getByText('Vitamina K2: 45 µg', { exact: false })).toBeVisible();
+        await expect(page.getByText('Sal: Desconhecido', { exact: false })).toBeVisible();
+
+        // Second food: pick the previously created custom nutrient without recreating it
+        await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
+        await page.getByPlaceholder('ex: Aveia Quaker').fill('Iogurte Probiótico E2E');
+        await page.getByText('+ Adicionar nutriente', { exact: true }).click();
+        await page.getByPlaceholder('Buscar nutriente (ex.: Vitamina C, Sódio, Lípidos)').fill('Vitamina K2');
+        await expect(page.getByText('Criar «Vitamina K2»', { exact: true })).toHaveCount(0);
+        await expect(page.getByText('Personalizado', { exact: true })).toBeVisible();
+        await page.getByText('Vitamina K2', { exact: true }).click();
+        await page.getByPlaceholder('Valor 10', { exact: true }).fill('12');
+        await page.getByPlaceholder('g, mg, µg, kcal...').nth(18).fill('µg');
+        await page.getByText('Salvar Alimento', { exact: true }).click();
+        await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
+
+        await page.goto('/nutrition');
+        await expect(page.getByText('Iogurte Probiótico E2E', { exact: true })).toBeVisible();
+        await expect(page.getByText('Vitamina K2: 12 µg', { exact: false })).toBeVisible();
     });
 
     test('shows missing nutrition values as incomplete, not zero', async ({ page }) => {
@@ -420,7 +460,7 @@ test.describe('authenticated user flows', () => {
         await page.goto('/nutrition');
 
         await expect(page.getByText(/Tabela incompleta ou com valores incertos/)).toBeVisible();
-        await expect(page.getByText('Calorias: Desconhecido', { exact: true })).toBeVisible();
+        await expect(page.getByText('Energia (kJ): Desconhecido', { exact: false })).toBeVisible();
     });
 
     test('associates visible nutrition labels with their input fields', async ({ page }) => {

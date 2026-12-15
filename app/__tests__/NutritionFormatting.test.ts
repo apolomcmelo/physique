@@ -49,4 +49,19 @@ describe('Nutrition display formatting', () => {
         expect(formatMacroLine(item)).toContain('Energia 0 kcal');
         expect(formatNutrientValue(item.nutrients[1], item.nutrients[1].values[0])).toBe('Sódio: Desconhecido');
     });
+
+    it('formats macro line for EU-named nutrients resolved by nutrientId or EU labels', () => {
+        const item = itemWithValues([
+            { label: 'Energia (kcal)', amount: 210, unit: 'kcal' },
+            { label: 'Lípidos', amount: 5.5, unit: 'g' },
+            { label: 'Hidratos de carbono', amount: 28, unit: 'g' },
+            { label: 'Proteínas', amount: 11, unit: 'g' },
+        ]);
+        item.nutrients[0].nutrientId = 'energy-kcal';
+        item.nutrients[1].nutrientId = 'fat';
+        item.nutrients[2].nutrientId = 'carbohydrates';
+        item.nutrients[3].nutrientId = 'proteins';
+
+        expect(formatMacroLine(item)).toBe('Energia 210 kcal • P 11g • C 28g • G 5,5g');
+    });
 });

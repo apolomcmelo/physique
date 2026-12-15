@@ -1,15 +1,21 @@
 import { FoodItem, FoodNutrient, NutrientValue } from '../../src/domain/entities/FoodItem';
+import { normalizeNutrientName } from '../../src/domain/entities/NutrientCatalog';
 
-function normalize(label: string): string {
-    return label.toLocaleLowerCase('pt-BR').normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-export function getNutrientValue(item: FoodItem, aliases: string[]): NutrientValue | null {
-    const accepted = new Set(aliases.map(normalize));
+export function getNutrientValue(
+    item: FoodItem,
+    aliases: string[],
+    nutrientId?: string,
+): NutrientValue | null {
     const column = item.nutritionColumns[0];
     if (!column) return null;
-    const nutrient = item.nutrients.find((row) => accepted.has(normalize(row.label)));
+    const byId = nutrientId
+        ? item.nutrients.find((row) => row.nutrientId === nutrientId)
+        : undefined;
+    if (byId) {
+        return byId.values.find((value) => value.columnId === column.id) ?? null;
+    }
+    const accepted = new Set(aliases.map(normalizeNutrientName));
+    const nutrient = item.nutrients.find((row) => accepted.has(normalizeNutrientName(row.label)));
     return nutrient?.values.find((value) => value.columnId === column.id) ?? null;
 }
 
@@ -25,16 +31,16 @@ export function formatNutrientValue(nutrient: FoodNutrient, value: NutrientValue
 }
 
 export function formatMacroLine(item: FoodItem): string {
-    const format = (aliases: string[], label: string) => {
-        const value = getNutrientValue(item, aliases);
+    const format = (nutrientId: string, aliases: string[], label: string) => {
+        const value = getNutrientValue(item, aliases, nutrientId);
         if (!value || value.amount === null || value.certainty === 'unknown') return `${label} —`;
         const unit = value.unit === 'kcal' ? ` ${value.unit}` : value.unit ?? '';
         return `${label} ${value.amount.toLocaleString('pt-BR')}${unit}`;
     };
     return [
-        format(['Calorias', 'Valor energético'], 'Energia'),
-        format(['Proteínas', 'Proteína'], 'P'),
-        format(['Carboidratos', 'Carboidrato'], 'C'),
-        format(['Gorduras totais', 'Gordura total'], 'G'),
+        format('energy-kcal', ['Calorias', 'Valor energético', 'Energia (kcal)', 'Energia'], 'Energia'),
+        format('proteins', ['Proteínas', 'Proteína'], 'P'),
+        format('carbohydrates', ['Carboidratos', 'Carboidrato', 'Hidratos de carbono'], 'C'),
+        format('fat', ['Gorduras totais', 'Gordura total', 'Lípidos'], 'G'),
     ].join(' • ');
 }

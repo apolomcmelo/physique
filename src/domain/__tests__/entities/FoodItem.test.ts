@@ -70,4 +70,58 @@ describe('FoodItem', () => {
             availableForPlanning: true,
         })).toThrow('Nutrient value refers to an unknown basis');
     });
+
+    it('accepts valid catalog and custom nutrientIds, as well as absent or null nutrientIds', () => {
+        const customId = 'custom:11111111-1111-4111-8111-111111111111';
+        const item = createFoodItem({
+            name: 'Produto',
+            brandOrSource: null,
+            nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+            nutrients: [
+                { id: 'r1', nutrientId: 'proteins', label: 'Proteínas', values: [] },
+                { id: 'r2', nutrientId: customId, label: 'Vitamina K2', values: [] },
+                { id: 'r3', nutrientId: null, label: 'Sem vínculo', values: [] },
+                { id: 'r4', label: 'Legado', values: [] },
+            ],
+            ingredients: null,
+            rawOcrText: null,
+            originalImagePath: null,
+            availableForPlanning: true,
+        });
+
+        expect(item.nutrients.map((n) => n.nutrientId)).toEqual(['proteins', customId, null, null]);
+    });
+
+    it('rejects duplicate non-null nutrientIds in the same food item', () => {
+        expect(() => createFoodItem({
+            name: 'Duplicado',
+            brandOrSource: null,
+            nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+            nutrients: [
+                { id: 'r1', nutrientId: 'proteins', label: 'Proteínas', values: [] },
+                { id: 'r2', nutrientId: 'proteins', label: 'Proteína', values: [] },
+            ],
+            ingredients: null,
+            rawOcrText: null,
+            originalImagePath: null,
+            availableForPlanning: true,
+        })).toThrow('Duplicate nutrient catalog ID');
+    });
+
+    it('rejects invalid nutrientId formats', () => {
+        for (const badId of ['', '   ', 'unknown-catalog-id', 'custom:', 'custom:not-a-uuid']) {
+            expect(() => createFoodItem({
+                name: 'Inválido',
+                brandOrSource: null,
+                nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+                nutrients: [
+                    { id: 'r1', nutrientId: badId, label: 'Algo', values: [] },
+                ],
+                ingredients: null,
+                rawOcrText: null,
+                originalImagePath: null,
+                availableForPlanning: true,
+            })).toThrow('Invalid nutrient catalog ID');
+        }
+    });
 });

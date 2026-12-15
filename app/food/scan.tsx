@@ -21,14 +21,29 @@ import {
     NutrientCertainty,
     NutrientOrigin,
 } from '../../src/domain/entities/FoodItem';
+import {
+    CustomNutrient,
+    normalizeNutrientName,
+    NutrientLocale,
+} from '../../src/domain/entities/NutrientCatalog';
+import {
+    applyTemplate,
+    buildTemplate,
+    TemplateKind,
+} from '../../src/domain/entities/NutritionTemplate';
+import {
+    ensureFoodNutrientsLinked,
+    ensureSingleFoodItemLinked,
+} from '../../src/domain/use-cases/food/LinkFoodNutrients';
 import { generateId } from '../../src/domain/value-objects/UUID';
 import { parseLocalizedDecimal } from '../../src/domain/value-objects/LocalizedDecimal';
 import { Button } from '../../src/ui/components/Button';
 import { Card } from '../../src/ui/components/Card';
 import { Input } from '../../src/ui/components/Input';
+import { NutrientOption, NutrientPickerModal } from '../../src/ui/components/food/NutrientPickerModal';
 import { useRepositories } from '../../src/ui/hooks/useSupabase';
-import { Colors, Spacing } from '../../src/ui/theme';
-import { alertAsync } from '../../src/ui/utils/dialogs';
+import { Colors, Radius, Spacing } from '../../src/ui/theme';
+import { alertAsync, confirmAsync } from '../../src/ui/utils/dialogs';
 import { shouldOpenInAppCamera } from './capture';
 import { FOOD_SCAN_RECOGNIZED_TEXT_LABEL, getFoodScanPrimaryActionLabel } from './copy';
 
@@ -49,32 +64,29 @@ interface NutrientValueDraft {
 
 interface NutrientDraft {
     id: string;
+    nutrientId: string | null;
     label: string;
     values: Record<string, NutrientValueDraft>;
 }
+
+const TEMPLATE_OPTIONS: Array<{ kind: TemplateKind; label: string }> = [
+    { kind: 'eu', label: 'UE/Portugal' },
+    { kind: 'br', label: 'Brasil' },
+    { kind: 'blank', label: 'Em branco' },
+];
 
 function emptyColumn(): ColumnDraft {
     return { id: generateId(), label: 'Porção', basisAmount: '', basisUnit: '' };
 }
 
-function unknownValueDraft(): NutrientValueDraft {
-    return { amount: '', unit: '', dailyValuePercent: '', certainty: 'unknown', origin: 'manual' };
-}
-
-function defaultNutrients(columnId: string): NutrientDraft[] {
-    const defaults: Array<{ id: string; label: string; unit: string }> = [
-        { id: 'energy', label: 'Calorias', unit: 'kcal' },
-        { id: 'protein', label: 'Proteínas', unit: 'g' },
-        { id: 'carbohydrates', label: 'Carboidratos', unit: 'g' },
-        { id: 'total-fat', label: 'Gorduras totais', unit: 'g' },
-    ];
-    return defaults.map((nutrient) => ({
-        id: generateId(),
-        label: nutrient.label,
-        values: {
-            [columnId]: { ...unknownValueDraft(), unit: nutrient.unit },
-        },
-    }));
+function unknownValueDraft(defaultUnit = ''): NutrientValueDraft {
+    return {
+        amount: '',
+        unit: defaultUnit,
+        dailyValuePercent: '',
+        certainty: 'unknown',
+        origin: 'manual',
+    };
 }
 
 function columnToDraft(column: NutritionColumn): ColumnDraft {
@@ -89,6 +101,7 @@ function columnToDraft(column: NutritionColumn): ColumnDraft {
 function nutrientToDraft(nutrient: FoodNutrient): NutrientDraft {
     return {
         id: nutrient.id,
+        nutrientId: nutrient.nutrientId ?? null,
         label: nutrient.label,
         values: Object.fromEntries(nutrient.values.map((value) => [value.columnId, {
             amount: value.amount === null ? '' : String(value.amount),
@@ -100,13 +113,27 @@ function nutrientToDraft(nutrient: FoodNutrient): NutrientDraft {
     };
 }
 
+function hasTypedNutritionValues(columns: ColumnDraft[], nutrients: NutrientDraft[]): boolean {
+    const hasNutrientValue = nutrients.some((nutrient) =>
+        Object.values(nutrient.values).some(
+            (value) => value.amount.trim().length > 0 || value.dailyValuePercent.trim().length > 0,
+        ),
+    );
+    if (hasNutrientValue) return true;
+    return columns.some((column, index) =>
+        index > 0 && (column.basisAmount.trim().length > 0 || column.basisUnit.trim().length > 0),
+    );
+}
+
 export default function FoodScanScreen() {
-    const { foodRepo } = useRepositories();
+    const { foodRepo, nutrientCatalogRepo } = useRepositories();
     const params = useLocalSearchParams<{ id?: string }>();
     const foodItemId = Array.isArray(params.id) ? params.id[0] : params.id;
     const cameraRef = useRef<CameraView>(null);
     const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
+    const [initialTemplate] = useState(() => buildTemplate('eu'));
+    const [templateKind, setTemplateKind] = useState<TemplateKind>('eu');
     const [loading, setLoading] = useState(false);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [existingItem, setExistingItem] = useState<FoodItem | null>(null);
@@ -115,11 +142,31 @@ export default function FoodScanScreen() {
     const [rawText, setRawText] = useState('');
     const [name, setName] = useState('');
     const [brand, setBrand] = useState('');
-    const [columns, setColumns] = useState<ColumnDraft[]>([emptyColumn()]);
-    const [nutrients, setNutrients] = useState<NutrientDraft[]>(() => defaultNutrients(columns[0].id));
+    const [columns, setColumns] = useState<ColumnDraft[]>(() => initialTemplate.columns.map(columnToDraft));
+    const [nutrients, setNutrients] = useState<NutrientDraft[]>(() => initialTemplate.nutrients.map(nutrientToDraft));
+    const [customNutrients, setCustomNutrients] = useState<CustomNutrient[]>([]);
+    const [pickerRowId, setPickerRowId] = useState<string | null>(null);
     const [ingredients, setIngredients] = useState('');
     const [availableForPlanning, setAvailableForPlanning] = useState(true);
     const [saved, setSaved] = useState(false);
+
+    const dailyValueLabel = templateKind === 'eu' ? '% VR' : '% VD';
+    const pickerLocale: NutrientLocale = templateKind === 'br' ? 'br' : 'eu';
+
+    React.useEffect(() => {
+        let active = true;
+        async function loadCatalog() {
+            try {
+                await ensureFoodNutrientsLinked(foodRepo, nutrientCatalogRepo);
+                const list = await nutrientCatalogRepo.getCustomNutrients();
+                if (active) setCustomNutrients(list);
+            } catch (error) {
+                console.warn('Failed to load custom nutrients:', error);
+            }
+        }
+        loadCatalog();
+        return () => { active = false; };
+    }, [foodRepo, nutrientCatalogRepo]);
 
     React.useEffect(() => {
         if (!foodItemId) return;
@@ -127,8 +174,9 @@ export default function FoodScanScreen() {
         async function loadItem() {
             setLoading(true);
             try {
-                const item = await foodRepo.getFoodItemById(foodItemId);
-                if (!item) throw new Error('Food item not found');
+                const loaded = await foodRepo.getFoodItemById(foodItemId);
+                if (!loaded) throw new Error('Food item not found');
+                const item = await ensureSingleFoodItemLinked(loaded, foodRepo, nutrientCatalogRepo);
                 if (cancelled) return;
                 setExistingItem(item);
                 setName(item.name);
@@ -152,7 +200,7 @@ export default function FoodScanScreen() {
         }
         loadItem();
         return () => { cancelled = true; };
-    }, [foodItemId, foodRepo]);
+    }, [foodItemId, foodRepo, nutrientCatalogRepo]);
 
     async function processImageUri(uri: string) {
         setLoading(true);
@@ -220,13 +268,51 @@ export default function FoodScanScreen() {
         }
     }
 
+    async function switchTemplate(nextKind: TemplateKind) {
+        if (nextKind === templateKind) return;
+        if (hasTypedNutritionValues(columns, nutrients)) {
+            const confirmed = await confirmAsync(
+                'Trocar modelo',
+                'Trocar o modelo substitui as colunas e linhas atuais da tabela nutricional. Deseja continuar?',
+                'Trocar',
+            );
+            if (!confirmed) return;
+        }
+        const nextTemplate = buildTemplate(nextKind);
+        const switched = applyTemplate(
+            {
+                name,
+                brandOrSource: brand,
+                ingredients,
+                columns: [],
+                nutrients: [],
+            },
+            nextTemplate,
+        );
+        setTemplateKind(nextKind);
+        setColumns(switched.columns.map(columnToDraft));
+        setNutrients(switched.nutrients.map(nutrientToDraft));
+        setSaved(false);
+    }
+
     function addColumn() {
+        const newId = generateId();
         setColumns((current) => [...current, {
-            id: generateId(),
+            id: newId,
             label: `Coluna ${current.length + 1}`,
             basisAmount: '',
             basisUnit: '',
         }]);
+        setNutrients((current) => current.map((nutrient) => {
+            const existingUnit = Object.values(nutrient.values).find((v) => v.unit.trim())?.unit ?? '';
+            return {
+                ...nutrient,
+                values: {
+                    ...nutrient.values,
+                    [newId]: unknownValueDraft(existingUnit),
+                },
+            };
+        }));
     }
 
     function updateColumn(id: string, field: keyof ColumnDraft, value: string) {
@@ -244,17 +330,83 @@ export default function FoodScanScreen() {
     }
 
     function addNutrient() {
-        const id = generateId();
-        setNutrients((current) => [...current, {
-            id,
-            label: '',
-            values: Object.fromEntries(columns.map((column) => [column.id, unknownValueDraft()])),
-        }]);
+        setPickerRowId('__new__');
     }
 
-    function updateNutrientLabel(id: string, label: string) {
-        setNutrients((current) => current.map((nutrient) => nutrient.id === id ? { ...nutrient, label } : nutrient));
+    function handleSelectNutrient(option: NutrientOption) {
+        if (!pickerRowId) return;
+        if (pickerRowId === '__new__') {
+            const id = generateId();
+            setNutrients((current) => [...current, {
+                id,
+                nutrientId: option.id,
+                label: option.label,
+                values: Object.fromEntries(
+                    columns.map((column) => [column.id, unknownValueDraft(option.defaultUnit ?? '')]),
+                ),
+            }]);
+        } else {
+            const targetId = pickerRowId;
+            setNutrients((current) => current.map((nutrient) => {
+                if (nutrient.id !== targetId) return nutrient;
+                const nextValues = Object.fromEntries(
+                    columns.map((column) => {
+                        const existing = nutrient.values[column.id] ?? unknownValueDraft();
+                        return [column.id, {
+                            ...existing,
+                            unit: option.defaultUnit ?? existing.unit,
+                        }];
+                    }),
+                );
+                return {
+                    ...nutrient,
+                    nutrientId: option.id,
+                    label: option.label,
+                    values: nextValues,
+                };
+            }));
+        }
+        setPickerRowId(null);
     }
+
+    async function handleCreateCustomNutrient(customName: string) {
+        try {
+            const created = await nutrientCatalogRepo.createCustomNutrient(customName, null);
+            if (created.isCustom) {
+                setCustomNutrients((current) => {
+                    if (current.some((item) => item.id === created.id)) return current;
+                    return [...current, {
+                        id: created.id,
+                        name: created.name,
+                        normalizedName: normalizeNutrientName(created.name),
+                        defaultUnit: created.defaultUnit,
+                        createdAt: new Date(),
+                    }];
+                });
+            }
+            handleSelectNutrient({
+                id: created.id,
+                label: created.name,
+                secondaryLabel: created.isCustom ? 'Personalizado' : null,
+                defaultUnit: created.defaultUnit,
+                isCustom: created.isCustom,
+            });
+        } catch (cause) {
+            await alertAsync(
+                'Erro',
+                cause instanceof Error ? cause.message : 'Não foi possível criar o nutriente personalizado.',
+            );
+        }
+    }
+
+    const excludedPickerIds = React.useMemo(
+        () => new Set(
+            nutrients
+                .filter((nutrient) => nutrient.id !== pickerRowId && nutrient.nutrientId)
+                .map((nutrient) => nutrient.nutrientId!),
+        ),
+        [nutrients, pickerRowId],
+    );
 
     function updateNutrientValue(
         nutrientId: string,
@@ -354,7 +506,12 @@ export default function FoodScanScreen() {
                     origin: draft.origin,
                 });
             }
-            parsedNutrients.push({ id: nutrient.id, label: nutrient.label.trim(), values });
+            parsedNutrients.push({
+                id: nutrient.id,
+                nutrientId: nutrient.nutrientId,
+                label: nutrient.label.trim(),
+                values,
+            });
         }
 
         setLoading(true);
@@ -455,6 +612,33 @@ export default function FoodScanScreen() {
 
             <Card style={styles.formCard}>
                 <Text style={styles.sectionTitle}>Tabela Nutricional</Text>
+                <View style={styles.templateSection}>
+                    <Text style={styles.formLabel}>Modelo de rótulo</Text>
+                    <View style={styles.templateRow}>
+                        {TEMPLATE_OPTIONS.map((option) => {
+                            const selected = templateKind === option.kind;
+                            return (
+                                <TouchableOpacity
+                                    key={option.kind}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected }}
+                                    style={[
+                                        styles.templateChip,
+                                        selected && styles.templateChipSelected,
+                                    ]}
+                                    onPress={() => switchTemplate(option.kind)}
+                                >
+                                    <Text style={[
+                                        styles.templateChipText,
+                                        selected && styles.templateChipTextSelected,
+                                    ]}>
+                                        {option.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                </View>
                 {columns.map((column, index) => (
                     <View key={column.id} style={styles.columnCard}>
                         <Text style={styles.formLabel}>Base {index + 1}</Text>
@@ -478,25 +662,37 @@ export default function FoodScanScreen() {
 
                 {nutrients.map((nutrient, nutrientIndex) => (
                     <View key={nutrient.id} style={styles.nutrientCard}>
-                        <Input label={`Nutriente ${nutrientIndex + 1}`} value={nutrient.label}
-                            onChangeText={(value) => updateNutrientLabel(nutrient.id, value)}
-                            placeholder="Ex.: Vitamina C, Sódio, Açúcares totais" />
+                        <Text style={styles.formLabel}>Nutriente {nutrientIndex + 1}</Text>
+                        <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Selecionar nutriente ${nutrientIndex + 1}`}
+                            style={styles.pickerTrigger}
+                            onPress={() => setPickerRowId(nutrient.id)}
+                        >
+                            <Text style={nutrient.label ? styles.pickerValueText : styles.pickerPlaceholderText}>
+                                {nutrient.label || 'Selecionar nutriente...'}
+                            </Text>
+                            <Text style={styles.pickerChevron}>Alterar ▾</Text>
+                        </TouchableOpacity>
                         {columns.map((column, columnIndex) => {
                             const value = nutrient.values[column.id] ?? unknownValueDraft();
+                            const amountPlaceholder = columnIndex === 0
+                                ? `Valor ${nutrientIndex + 1}`
+                                : `Valor ${nutrientIndex + 1} (${column.label})`;
                             return (
                                 <View key={column.id} style={styles.nutrientValue}>
                                     <Text style={styles.formLabel}>{column.label}</Text>
                                     <View style={styles.inlineInputs}>
                                         <Input label="Valor" value={value.amount}
                                             onChangeText={(next) => updateNutrientValue(nutrient.id, column.id, 'amount', next)}
-                                            keyboardType="decimal-pad" placeholder={`Valor ${nutrientIndex + 1}`}
+                                            keyboardType="decimal-pad" placeholder={amountPlaceholder}
                                             style={styles.inlineInput} />
                                         <Input label="Unidade" value={value.unit}
                                             onChangeText={(next) => updateNutrientValue(nutrient.id, column.id, 'unit', next)}
                                             placeholder="g, mg, µg, kcal..." style={styles.inlineInput} />
-                                        <Input label="% VD" value={value.dailyValuePercent}
+                                        <Input label={dailyValueLabel} value={value.dailyValuePercent}
                                             onChangeText={(next) => updateNutrientValue(nutrient.id, column.id, 'dailyValuePercent', next)}
-                                            keyboardType="decimal-pad" placeholder="% VD"
+                                            keyboardType="decimal-pad" placeholder={dailyValueLabel}
                                             style={styles.inlineInput} />
                                     </View>
                                     <View style={styles.certaintyRow}>
@@ -536,6 +732,16 @@ export default function FoodScanScreen() {
                     placeholder="Farinha de aveia, sal..."
                 />
             </Card>
+
+            <NutrientPickerModal
+                visible={pickerRowId !== null}
+                locale={pickerLocale}
+                customNutrients={customNutrients}
+                excludedIds={excludedPickerIds}
+                onSelect={handleSelectNutrient}
+                onCreateCustom={handleCreateCustomNutrient}
+                onClose={() => setPickerRowId(null)}
+            />
 
             <Button
                 label={saved ? '✓ Salvo!' : existingItem ? 'Salvar Correções' : 'Salvar Alimento'}
@@ -597,6 +803,61 @@ const styles = StyleSheet.create({
     },
     formCard: {
         marginBottom: Spacing.md,
+    },
+    templateSection: {
+        marginBottom: Spacing.md,
+    },
+    templateRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: Spacing.xs,
+    },
+    templateChip: {
+        paddingVertical: Spacing.xs + 2,
+        paddingHorizontal: Spacing.md,
+        borderRadius: Radius.md,
+        borderWidth: 1,
+        borderColor: Colors.border,
+        backgroundColor: Colors.surface,
+    },
+    templateChipSelected: {
+        borderColor: Colors.primary,
+        backgroundColor: Colors.surfaceElevated,
+    },
+    templateChipText: {
+        color: Colors.textSecondary,
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    templateChipTextSelected: {
+        color: Colors.primary,
+    },
+    pickerTrigger: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: Colors.surface,
+        borderWidth: 1,
+        borderColor: Colors.border,
+        borderRadius: Radius.md,
+        paddingHorizontal: Spacing.md,
+        paddingVertical: Spacing.sm + 2,
+        minHeight: 46,
+        marginBottom: Spacing.xs,
+    },
+    pickerValueText: {
+        color: Colors.textPrimary,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    pickerPlaceholderText: {
+        color: Colors.textDisabled,
+        fontSize: 14,
+    },
+    pickerChevron: {
+        color: Colors.primary,
+        fontSize: 12,
+        fontWeight: '600',
     },
     columnCard: {
         padding: Spacing.sm,
