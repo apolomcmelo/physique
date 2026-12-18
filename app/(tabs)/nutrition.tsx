@@ -9,6 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FoodItem, derivePer100g } from '../../src/domain/entities/FoodItem';
+import {
+    hasDatabaseOriginValues,
+    OPEN_FOOD_FACTS_ATTRIBUTION,
+} from '../../src/domain/use-cases/food/FormatFoodNutrition';
 import { ensureFoodNutrientsLinked } from '../../src/domain/use-cases/food/LinkFoodNutrients';
 import { Button } from '../../src/ui/components/Button';
 import { Card } from '../../src/ui/components/Card';
@@ -169,6 +173,11 @@ export default function NutritionScreen() {
                                 {item.originalImagePath && (
                                     <TypographyText variant="bodySmall" color={Colors.textDisabled}>
                                         Imagem original preservada
+                                    </TypographyText>
+                                )}
+                                {hasDatabaseOriginValues(item) && (
+                                    <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                                        {OPEN_FOOD_FACTS_ATTRIBUTION}
                                     </TypographyText>
                                 )}
                                 <Button label="Corrigir rótulo" variant="ghost" onPress={() => navigateToFoodScan(item.id)} />

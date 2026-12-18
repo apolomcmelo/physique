@@ -1,5 +1,6 @@
 import { SupabaseFoodItemRepository } from '../supabase/SupabaseFoodItemRepository';
 import { FoodItem } from '../../domain/entities/FoodItem';
+import { DuplicateBarcodeError } from '../../domain/ports/FoodItemRepository';
 
 const mockFrom = jest.fn();
 const mockRequireAuthUserId = jest.fn();
@@ -343,6 +344,60 @@ describe('SupabaseFoodItemRepository', () => {
                 carbs_grams: 30,
                 protein_grams: 12,
             });
+        });
+
+        it('round-trips barcode, scopes getFoodItemByBarcode to current user, and maps 23505 to DuplicateBarcodeError', async () => {
+            const item: FoodItem = {
+                id: 'barcode-food',
+                name: 'Sucrilhos',
+                brandOrSource: "Kellogg's",
+                barcode: '7896004009377',
+                nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+                nutrients: [],
+                ingredients: null,
+                rawOcrText: null,
+                originalImagePath: null,
+                availableForPlanning: true,
+                createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            };
+            const saveChain = buildChain();
+            await repo.saveFoodItem(item);
+            expect(saveChain.insert.mock.calls[0][0].barcode).toBe('7896004009377');
+
+            const lookupChain = buildChain({
+                data: { ...baseRow, id: 'barcode-food', barcode: '7896004009377' },
+                error: null,
+            });
+            const found = await repo.getFoodItemByBarcode(' 789 6004 009377 ');
+            expect(lookupChain.eq).toHaveBeenCalledWith('user_id', 'user-1');
+            expect(lookupChain.eq).toHaveBeenCalledWith('barcode', '7896004009377');
+            expect(found?.barcode).toBe('7896004009377');
+
+            // Duplicate save triggers 23505 -> looks up existing item -> throws DuplicateBarcodeError
+            const insertChain: Record<string, jest.Mock> = {};
+            insertChain.insert = jest.fn().mockResolvedValue({
+                error: { code: '23505', message: 'duplicate key value violates unique constraint' },
+            });
+            const existingLookupChain: Record<string, jest.Mock> = {};
+            existingLookupChain.select = jest.fn().mockReturnValue(existingLookupChain);
+            existingLookupChain.eq = jest.fn().mockReturnValue(existingLookupChain);
+            existingLookupChain.maybeSingle = jest.fn().mockResolvedValue({
+                data: { ...baseRow, id: 'existing-food-id', barcode: '7896004009377' },
+                error: null,
+            });
+            mockFrom
+                .mockReturnValueOnce(insertChain)
+                .mockReturnValueOnce(existingLookupChain);
+
+            let caught: unknown;
+            try {
+                await repo.saveFoodItem({ ...item, id: 'duplicate-food' });
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught).toBeInstanceOf(DuplicateBarcodeError);
+            expect((caught as DuplicateBarcodeError).existingFoodItemId).toBe('existing-food-id');
+            expect((caught as DuplicateBarcodeError).barcode).toBe('7896004009377');
         });
     });
 });

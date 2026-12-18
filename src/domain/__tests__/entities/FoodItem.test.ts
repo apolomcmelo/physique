@@ -124,4 +124,49 @@ describe('FoodItem', () => {
             })).toThrow('Invalid nutrient catalog ID');
         }
     });
+
+    it('accepts database origin for Open Food Facts nutrient values', () => {
+        const item = createFoodItem({
+            name: 'Sucrilhos',
+            brandOrSource: "Kellogg's",
+            nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+            nutrients: [{
+                id: 'r1',
+                nutrientId: 'proteins',
+                label: 'Proteínas',
+                values: [{
+                    columnId: '100g',
+                    amount: 6.1,
+                    unit: 'g',
+                    dailyValuePercent: null,
+                    certainty: 'confirmed',
+                    origin: 'database',
+                }],
+            }],
+            ingredients: null,
+            rawOcrText: null,
+            originalImagePath: null,
+            availableForPlanning: true,
+        });
+
+        expect(item.nutrients[0].values[0].origin).toBe('database');
+    });
+
+    it('normalizes absent or empty barcode to null and preserves a provided barcode', () => {
+        const withoutBarcode = createSample(10);
+        expect(withoutBarcode.barcode).toBeNull();
+
+        const withBarcode = createFoodItem({
+            name: 'Sucrilhos',
+            brandOrSource: "Kellogg's",
+            barcode: ' 789 6004 009377 ',
+            nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+            nutrients: [],
+            ingredients: null,
+            rawOcrText: null,
+            originalImagePath: null,
+            availableForPlanning: true,
+        });
+        expect(withBarcode.barcode).toBe('7896004009377');
+    });
 });

@@ -447,6 +447,93 @@ test.describe('authenticated user flows', () => {
         await expect(page.getByText('Vitamina K2: 12 µg', { exact: false })).toBeVisible();
     });
 
+    test('looks up typed barcodes via Open Food Facts (not found, found with custom nutrient, already saved)', async ({ page }) => {
+        let offCallsForSucrilhos = 0;
+        await page.route('https://world.openfoodfacts.org/api/v2/product/**', async (route) => {
+            const url = route.request().url();
+            if (url.includes('/7896004009377.json')) {
+                offCallsForSucrilhos += 1;
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        code: '7896004009377',
+                        status: 1,
+                        product: {
+                            product_name_pt: 'Sucrilhos E2E',
+                            brands: "Kellogg's",
+                            ingredients_text_pt: 'Milho, açúcar, sal.',
+                            serving_quantity: 30,
+                            serving_quantity_unit: 'g',
+                            nutriments: {
+                                'energy-kj_100g': 1485,
+                                'energy-kj_serving': 446,
+                                'energy-kcal_100g': 347,
+                                'energy-kcal_serving': 104,
+                                proteins_100g: 6.1,
+                                proteins_serving: 1.8,
+                                salt_100g: 0.5,
+                                salt_serving: 0.2,
+                                sodium_100g: 0.2,
+                                sodium_serving: 0.06,
+                                'vitamin-k2_100g': 0.000045,
+                                'vitamin-k2_unit': 'µg',
+                            },
+                        },
+                    }),
+                });
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ code: '96385074', status: 0, status_verbose: 'product not found' }),
+            });
+        });
+
+        await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
+        await expect(page.getByText('Ler código de barras', { exact: true })).toBeVisible();
+
+        // 1. Not found barcode keeps barcode on the form
+        await page.getByText('Digitar código', { exact: true }).click();
+        await page.getByPlaceholder('Ex.: 7896004009377').fill('96385074');
+        await page.getByText('Buscar produto', { exact: true }).click();
+        await expect(page.getByText(/não encontrado no Open Food Facts/i)).toBeVisible();
+        await expect(page.getByPlaceholder('ex: 7896004009377')).toHaveValue('96385074');
+
+        // 2. Found barcode fills template, shows OFF badge & ODbL attribution, and creates custom nutrient on save
+        await page.getByText('Digitar código', { exact: true }).click();
+        await page.getByPlaceholder('Ex.: 7896004009377').fill('7896004009377');
+        await page.getByText('Buscar produto', { exact: true }).click();
+        await expect(page.getByPlaceholder('ex: Aveia Quaker')).toHaveValue('Sucrilhos E2E');
+        await expect(page.getByText('Open Food Facts', { exact: true }).first()).toBeVisible();
+        await expect(page.getByText('Dados: Open Food Facts (ODbL)', { exact: true })).toBeVisible();
+        await expect(page.getByText('Vitamin K2', { exact: true })).toBeVisible();
+
+        await page.getByText('Salvar Alimento', { exact: true }).click();
+        await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
+
+        await page.goto('/nutrition');
+        await expect(page.getByText('Sucrilhos E2E', { exact: true })).toBeVisible();
+        await expect(page.getByText('Dados: Open Food Facts (ODbL)', { exact: true })).toBeVisible();
+
+        // 3. Unknown OFF nutrient is now in the custom catalog, and re-entering the barcode opens the saved item
+        await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
+        await page.getByText('+ Adicionar nutriente', { exact: true }).click();
+        await page.getByPlaceholder('Buscar nutriente (ex.: Vitamina C, Sódio, Lípidos)').fill('Vitamin K2');
+        await expect(page.getByText('Personalizado', { exact: true })).toBeVisible();
+        await expect(page.getByText('Criar «Vitamin K2»', { exact: true })).toHaveCount(0);
+        await page.getByText('Fechar', { exact: true }).click();
+
+        await page.getByText('Digitar código', { exact: true }).click();
+        await page.getByPlaceholder('Ex.: 7896004009377').fill('7896004009377');
+        await page.getByText('Buscar produto', { exact: true }).click();
+        await expect(page.getByText('Corrigir Alimento', { exact: true })).toBeVisible();
+        await expect(page.getByText(/já está salvo/i)).toBeVisible();
+        await expect(page.getByPlaceholder('ex: Aveia Quaker')).toHaveValue('Sucrilhos E2E');
+        expect(offCallsForSucrilhos).toBe(1);
+    });
+
     test('shows missing nutrition values as incomplete, not zero', async ({ page }) => {
         await page.goto('/', { waitUntil: 'domcontentloaded' });
         await expect(page.getByText('Visão Geral', { exact: true })).toBeVisible();

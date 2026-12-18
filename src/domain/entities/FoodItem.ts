@@ -1,4 +1,5 @@
 import { generateId } from '../value-objects/UUID';
+import { normalizeBarcode } from '../value-objects/Barcode';
 import { getNutrientById } from './NutrientCatalog';
 
 const CUSTOM_NUTRIENT_ID_REGEX = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -8,7 +9,7 @@ export function isValidNutrientCatalogId(id: string): boolean {
 }
 
 export type NutrientCertainty = 'confirmed' | 'uncertain' | 'unknown';
-export type NutrientOrigin = 'label' | 'manual' | 'derived';
+export type NutrientOrigin = 'label' | 'manual' | 'derived' | 'database';
 
 export interface NutritionColumn {
     id: string;
@@ -37,6 +38,7 @@ export interface FoodItem {
     id: string;
     name: string;
     brandOrSource: string | null;
+    barcode?: string | null;
     nutritionColumns: NutritionColumn[];
     nutrients: FoodNutrient[];
     ingredients: string | null;
@@ -103,8 +105,11 @@ export function createFoodItem(params: CreateFoodItemParams): FoodItem {
         }
     }
 
+    const normalizedBarcode = params.barcode ? normalizeBarcode(params.barcode) || null : null;
+
     return {
         ...params,
+        barcode: normalizedBarcode,
         nutrients: params.nutrients.map((nutrient) => ({
             ...nutrient,
             nutrientId: nutrient.nutrientId ?? null,

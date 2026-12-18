@@ -9,6 +9,8 @@ import { IWeightRepository } from '../../domain/ports/WeightRepository';
 import { IWeightGoalRepository } from '../../domain/ports/WeightGoalRepository';
 import { IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
 import { INutrientCatalogRepository } from '../../domain/ports/NutrientCatalogRepository';
+import { IProductLookup } from '../../domain/ports/ProductLookup';
+import { OpenFoodFactsProductLookup } from '../../adapters/off/OpenFoodFactsProductLookup';
 
 interface Repositories {
     userRepo: IUserRepository;
@@ -21,9 +23,11 @@ interface Repositories {
     weightGoalRepo: IWeightGoalRepository;
     foodRepo: IFoodItemRepository;
     nutrientCatalogRepo: INutrientCatalogRepository;
+    productLookup: IProductLookup;
 }
 
 function createRepositories(): Repositories {
+    const productLookup: IProductLookup = new OpenFoodFactsProductLookup();
     if (process.env.EXPO_PUBLIC_USE_LOCAL_DB === 'true') {
         const { LocalUserRepository } = require('../../adapters/local/LocalUserRepository');
         const { LocalWorkoutRepository } = require('../../adapters/local/LocalWorkoutRepository');
@@ -46,6 +50,7 @@ function createRepositories(): Repositories {
             weightGoalRepo: new LocalWeightGoalRepository() as IWeightGoalRepository,
             foodRepo: new LocalFoodItemRepository() as IFoodItemRepository,
             nutrientCatalogRepo: new LocalNutrientCatalogRepository() as INutrientCatalogRepository,
+            productLookup,
         };
     }
     const { SupabaseUserRepository } = require('../../adapters/supabase/SupabaseUserRepository');
@@ -69,6 +74,7 @@ function createRepositories(): Repositories {
         weightGoalRepo: new SupabaseWeightGoalRepository() as IWeightGoalRepository,
         foodRepo: new SupabaseFoodItemRepository() as IFoodItemRepository,
         nutrientCatalogRepo: new SupabaseNutrientCatalogRepository() as INutrientCatalogRepository,
+        productLookup,
     };
 }
 

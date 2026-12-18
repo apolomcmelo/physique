@@ -55,6 +55,9 @@ function makeFakeRepos(initialFoods: FoodItem[], initialCustom: CustomNutrient[]
             return item;
         }),
         getFoodItemById: jest.fn(async (id) => foods.get(id) ?? null),
+        getFoodItemByBarcode: jest.fn(async (barcode) =>
+            Array.from(foods.values()).find((item) => item.barcode === barcode) ?? null,
+        ),
         getOriginalImageUrl: jest.fn(async (_path: string) => null),
     };
 

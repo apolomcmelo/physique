@@ -1,6 +1,7 @@
 import { FoodItem, FoodNutrient, NutritionColumn } from '../../domain/entities/FoodItem';
 import { normalizeNutrientName } from '../../domain/entities/NutrientCatalog';
-import { IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
+import { DuplicateBarcodeError, IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
+import { normalizeBarcode } from '../../domain/value-objects/Barcode';
 import { readFileAsArrayBuffer } from '../../infrastructure/supabase/readFileAsArrayBuffer';
 import { supabase } from '../../infrastructure/supabase/client';
 import { requireAuthUserId } from './currentAuthUser';
@@ -14,6 +15,7 @@ interface FoodItemRow {
     id: string;
     name: string;
     brand_or_source: string | null;
+    barcode?: string | null;
     serving_size_grams: number | null;
     calories: number | null;
     protein_grams: number | null;
@@ -63,6 +65,7 @@ function rowToFoodItem(row: FoodItemRow): FoodItem {
         id: row.id,
         name: row.name,
         brandOrSource: row.brand_or_source,
+        barcode: row.barcode ?? null,
         nutritionColumns: nutrition.columns,
         nutrients: nutrition.nutrients.map((nutrient) => ({
             ...nutrient,
@@ -129,6 +132,7 @@ function foodItemToRow(item: FoodItem, originalImagePath: string | null): Omit<F
         id: item.id,
         name: item.name,
         brand_or_source: item.brandOrSource,
+        barcode: item.barcode ? normalizeBarcode(item.barcode) || null : null,
         serving_size_grams: firstColumn?.basisUnit?.toLowerCase() === 'g' ? firstColumn.basisAmount : null,
         calories: deriveLegacyCalories(item),
         protein_grams: firstLegacyNutrientAmount(item, 'proteins', ['Proteínas', 'Proteína'], 'g'),
@@ -189,9 +193,15 @@ export class SupabaseFoodItemRepository implements IFoodItemRepository {
                     throw new Error(`Failed to save food item: ${error.message}; label-image cleanup also failed: ${cleanupError.message}`);
                 }
             }
+            if ((error as { code?: string }).code === '23505' && item.barcode) {
+                const existing = await this.getFoodItemByBarcode(item.barcode);
+                if (existing) {
+                    throw new DuplicateBarcodeError(normalizeBarcode(item.barcode), existing.id);
+                }
+            }
             throw new Error(`Failed to save food item: ${error.message}`);
         }
-        return { ...item, originalImagePath };
+        return { ...item, barcode: item.barcode ? normalizeBarcode(item.barcode) || null : null, originalImagePath };
     }
 
     async updateFoodItem(item: FoodItem, originalImageUri?: string): Promise<FoodItem> {
@@ -206,9 +216,17 @@ export class SupabaseFoodItemRepository implements IFoodItemRepository {
             .eq('user_id', userId)
             .select('id')
             .maybeSingle();
-        if (error) throw new Error(`Failed to update food item: ${error.message}`);
+        if (error) {
+            if ((error as { code?: string }).code === '23505' && item.barcode) {
+                const existing = await this.getFoodItemByBarcode(item.barcode);
+                if (existing) {
+                    throw new DuplicateBarcodeError(normalizeBarcode(item.barcode), existing.id);
+                }
+            }
+            throw new Error(`Failed to update food item: ${error.message}`);
+        }
         if (!data) throw new Error('Failed to update food item: record not found or not owned by current user');
-        return { ...item, originalImagePath };
+        return { ...item, barcode: item.barcode ? normalizeBarcode(item.barcode) || null : null, originalImagePath };
     }
 
     async getFoodItemById(id: string): Promise<FoodItem | null> {
@@ -218,6 +236,20 @@ export class SupabaseFoodItemRepository implements IFoodItemRepository {
             .eq('id', id)
             .maybeSingle();
         if (error) throw new Error(`Failed to get food item by id: ${error.message}`);
+        return data ? rowToFoodItem(data as FoodItemRow) : null;
+    }
+
+    async getFoodItemByBarcode(barcode: string): Promise<FoodItem | null> {
+        const normalized = normalizeBarcode(barcode);
+        if (!normalized) return null;
+        const userId = await requireAuthUserId();
+        const { data, error } = await supabase
+            .from('food_items')
+            .select('*')
+            .eq('user_id', userId)
+            .eq('barcode', normalized)
+            .maybeSingle();
+        if (error) throw new Error(`Failed to get food item by barcode: ${error.message}`);
         return data ? rowToFoodItem(data as FoodItemRow) : null;
     }
 

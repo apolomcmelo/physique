@@ -1,5 +1,6 @@
 import { FoodItem } from '../../domain/entities/FoodItem';
-import { IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
+import { DuplicateBarcodeError, IFoodItemRepository } from '../../domain/ports/FoodItemRepository';
+import { normalizeBarcode } from '../../domain/value-objects/Barcode';
 import { getItem, setItem } from './LocalStorage';
 import * as FileSystem from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -31,6 +32,7 @@ function parseFoodItem(raw: StoredFoodItem): FoodItem {
     if (isStructuredFoodItem(raw)) {
         return {
             ...raw,
+            barcode: raw.barcode ?? null,
             nutrients: raw.nutrients.map((nutrient) => ({
                 ...nutrient,
                 nutrientId: nutrient.nutrientId ?? null,
@@ -52,6 +54,7 @@ function parseFoodItem(raw: StoredFoodItem): FoodItem {
         id: raw.id,
         name: raw.name,
         brandOrSource: raw.brandOrSource,
+        barcode: null,
         nutritionColumns: [column],
         nutrients: macros.map(([id, label, amount, unit]) => ({
             id,
@@ -87,10 +90,17 @@ export class LocalFoodItemRepository implements IFoodItemRepository {
 
     async saveFoodItem(item: FoodItem, originalImageUri?: string): Promise<FoodItem> {
         const items = await this.getFoodItems();
+        const normalizedBarcode = item.barcode ? normalizeBarcode(item.barcode) || null : null;
+        if (normalizedBarcode) {
+            const duplicate = items.find((candidate) => candidate.barcode === normalizedBarcode);
+            if (duplicate) {
+                throw new DuplicateBarcodeError(normalizedBarcode, duplicate.id);
+            }
+        }
         const originalImagePath = originalImageUri
             ? await persistLocalImage(item.id, originalImageUri)
             : item.originalImagePath;
-        const savedItem = { ...item, originalImagePath };
+        const savedItem = { ...item, barcode: normalizedBarcode, originalImagePath };
         items.push(savedItem);
         await setItem(KEY, items);
         return savedItem;
@@ -101,10 +111,19 @@ export class LocalFoodItemRepository implements IFoodItemRepository {
         if (!items.some((candidate) => candidate.id === item.id)) {
             throw new Error(`Food item not found: ${item.id}`);
         }
+        const normalizedBarcode = item.barcode ? normalizeBarcode(item.barcode) || null : null;
+        if (normalizedBarcode) {
+            const duplicate = items.find(
+                (candidate) => candidate.id !== item.id && candidate.barcode === normalizedBarcode,
+            );
+            if (duplicate) {
+                throw new DuplicateBarcodeError(normalizedBarcode, duplicate.id);
+            }
+        }
         const originalImagePath = originalImageUri
             ? await persistLocalImage(item.id, originalImageUri)
             : item.originalImagePath;
-        const savedItem = { ...item, originalImagePath };
+        const savedItem = { ...item, barcode: normalizedBarcode, originalImagePath };
         await setItem(KEY, items.map((candidate) => candidate.id === item.id ? savedItem : candidate));
         return savedItem;
     }
@@ -112,6 +131,13 @@ export class LocalFoodItemRepository implements IFoodItemRepository {
     async getFoodItemById(id: string): Promise<FoodItem | null> {
         const items = await this.getFoodItems();
         return items.find((i) => i.id === id) ?? null;
+    }
+
+    async getFoodItemByBarcode(barcode: string): Promise<FoodItem | null> {
+        const normalized = normalizeBarcode(barcode);
+        if (!normalized) return null;
+        const items = await this.getFoodItems();
+        return items.find((item) => item.barcode === normalized) ?? null;
     }
 
     async getOriginalImageUrl(path: string): Promise<string | null> {

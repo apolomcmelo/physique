@@ -1,3 +1,5 @@
+import { FoodItem } from '../../domain/entities/FoodItem';
+import { DuplicateBarcodeError } from '../../domain/ports/FoodItemRepository';
 import { LocalFoodItemRepository } from '../local/LocalFoodItemRepository';
 
 const mockGetItem = jest.fn();
@@ -69,6 +71,47 @@ describe('LocalFoodItemRepository', () => {
         const [item] = await repository.getFoodItems();
 
         expect(item.createdAt).toEqual(new Date('2024-01-01T00:00:00.000Z'));
+        expect(item.barcode).toBeNull();
         expect(mockSetItem).not.toHaveBeenCalled();
+    });
+
+    it('persists barcode, looks up by barcode, and rejects duplicate barcode with DuplicateBarcodeError', async () => {
+        let stored: FoodItem[] = [];
+        mockGetItem.mockImplementation(async () => stored);
+        mockSetItem.mockImplementation(async (_key: string, value: FoodItem[]) => {
+            stored = value;
+        });
+
+        const first: FoodItem = {
+            id: 'food-1',
+            name: 'Sucrilhos',
+            brandOrSource: "Kellogg's",
+            barcode: '7896004009377',
+            nutritionColumns: [{ id: '100g', label: 'Por 100 g', basisAmount: 100, basisUnit: 'g' }],
+            nutrients: [],
+            ingredients: null,
+            rawOcrText: null,
+            originalImagePath: null,
+            availableForPlanning: true,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        };
+
+        await repository.saveFoodItem(first);
+
+        const found = await repository.getFoodItemByBarcode(' 789 6004 009377 ');
+        expect(found?.id).toBe('food-1');
+        expect(found?.barcode).toBe('7896004009377');
+        expect(await repository.getFoodItemByBarcode('96385074')).toBeNull();
+
+        const duplicate: FoodItem = { ...first, id: 'food-2', name: 'Outro' };
+        let caught: unknown;
+        try {
+            await repository.saveFoodItem(duplicate);
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(DuplicateBarcodeError);
+        expect((caught as DuplicateBarcodeError).existingFoodItemId).toBe('food-1');
+        expect((caught as DuplicateBarcodeError).barcode).toBe('7896004009377');
     });
 });

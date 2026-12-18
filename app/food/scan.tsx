@@ -35,11 +35,21 @@ import {
     ensureFoodNutrientsLinked,
     ensureSingleFoodItemLinked,
 } from '../../src/domain/use-cases/food/LinkFoodNutrients';
+import { OPEN_FOOD_FACTS_ATTRIBUTION } from '../../src/domain/use-cases/food/FormatFoodNutrition';
+import {
+    MergedFoodNutrient,
+    mergeProductIntoTemplate,
+} from '../../src/domain/use-cases/food/MergeProductIntoTemplate';
+import { DuplicateBarcodeError } from '../../src/domain/ports/FoodItemRepository';
+import { ProductLookupError } from '../../src/domain/ports/ProductLookup';
+import { parseBarcode } from '../../src/domain/value-objects/Barcode';
 import { generateId } from '../../src/domain/value-objects/UUID';
 import { parseLocalizedDecimal } from '../../src/domain/value-objects/LocalizedDecimal';
 import { Button } from '../../src/ui/components/Button';
 import { Card } from '../../src/ui/components/Card';
 import { Input } from '../../src/ui/components/Input';
+import { BarcodeScannerModal } from '../../src/ui/components/food/BarcodeScannerModal';
+import { ManualBarcodeModal } from '../../src/ui/components/food/ManualBarcodeModal';
 import { NutrientOption, NutrientPickerModal } from '../../src/ui/components/food/NutrientPickerModal';
 import { useRepositories } from '../../src/ui/hooks/useSupabase';
 import { Colors, Radius, Spacing } from '../../src/ui/theme';
@@ -66,6 +76,7 @@ interface NutrientDraft {
     id: string;
     nutrientId: string | null;
     label: string;
+    pendingCustomOffKey?: string;
     values: Record<string, NutrientValueDraft>;
 }
 
@@ -98,11 +109,12 @@ function columnToDraft(column: NutritionColumn): ColumnDraft {
     };
 }
 
-function nutrientToDraft(nutrient: FoodNutrient): NutrientDraft {
+function nutrientToDraft(nutrient: FoodNutrient | MergedFoodNutrient): NutrientDraft {
     return {
         id: nutrient.id,
         nutrientId: nutrient.nutrientId ?? null,
         label: nutrient.label,
+        pendingCustomOffKey: 'pendingCustomOffKey' in nutrient ? nutrient.pendingCustomOffKey : undefined,
         values: Object.fromEntries(nutrient.values.map((value) => [value.columnId, {
             amount: value.amount === null ? '' : String(value.amount),
             unit: value.unit ?? '',
@@ -126,7 +138,7 @@ function hasTypedNutritionValues(columns: ColumnDraft[], nutrients: NutrientDraf
 }
 
 export default function FoodScanScreen() {
-    const { foodRepo, nutrientCatalogRepo } = useRepositories();
+    const { foodRepo, nutrientCatalogRepo, productLookup } = useRepositories();
     const params = useLocalSearchParams<{ id?: string }>();
     const foodItemId = Array.isArray(params.id) ? params.id[0] : params.id;
     const cameraRef = useRef<CameraView>(null);
@@ -136,12 +148,16 @@ export default function FoodScanScreen() {
     const [templateKind, setTemplateKind] = useState<TemplateKind>('eu');
     const [loading, setLoading] = useState(false);
     const [cameraOpen, setCameraOpen] = useState(false);
+    const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
+    const [manualBarcodeOpen, setManualBarcodeOpen] = useState(false);
+    const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
     const [existingItem, setExistingItem] = useState<FoodItem | null>(null);
     const [imageUri, setImageUri] = useState<string | null>(null);
     const [originalImagePreview, setOriginalImagePreview] = useState<string | null>(null);
     const [rawText, setRawText] = useState('');
     const [name, setName] = useState('');
     const [brand, setBrand] = useState('');
+    const [barcode, setBarcode] = useState('');
     const [columns, setColumns] = useState<ColumnDraft[]>(() => initialTemplate.columns.map(columnToDraft));
     const [nutrients, setNutrients] = useState<NutrientDraft[]>(() => initialTemplate.nutrients.map(nutrientToDraft));
     const [customNutrients, setCustomNutrients] = useState<CustomNutrient[]>([]);
@@ -152,6 +168,19 @@ export default function FoodScanScreen() {
 
     const dailyValueLabel = templateKind === 'eu' ? '% VR' : '% VD';
     const pickerLocale: NutrientLocale = templateKind === 'br' ? 'br' : 'eu';
+
+    function populateFormFromItem(item: FoodItem) {
+        setExistingItem(item);
+        setName(item.name);
+        setBrand(item.brandOrSource ?? '');
+        setBarcode(item.barcode ?? '');
+        setColumns(item.nutritionColumns.map(columnToDraft));
+        setNutrients(item.nutrients.map(nutrientToDraft));
+        setIngredients(item.ingredients ?? '');
+        setRawText(item.rawOcrText ?? '');
+        setAvailableForPlanning(item.availableForPlanning);
+        setSaved(false);
+    }
 
     React.useEffect(() => {
         let active = true;
@@ -178,14 +207,7 @@ export default function FoodScanScreen() {
                 if (!loaded) throw new Error('Food item not found');
                 const item = await ensureSingleFoodItemLinked(loaded, foodRepo, nutrientCatalogRepo);
                 if (cancelled) return;
-                setExistingItem(item);
-                setName(item.name);
-                setBrand(item.brandOrSource ?? '');
-                setColumns(item.nutritionColumns.map(columnToDraft));
-                setNutrients(item.nutrients.map(nutrientToDraft));
-                setIngredients(item.ingredients ?? '');
-                setRawText(item.rawOcrText ?? '');
-                setAvailableForPlanning(item.availableForPlanning);
+                populateFormFromItem(item);
                 if (item.originalImagePath) {
                     const image = await foodRepo.getOriginalImageUrl(item.originalImagePath);
                     if (!cancelled) setOriginalImagePreview(image);
@@ -268,6 +290,66 @@ export default function FoodScanScreen() {
         }
     }
 
+    async function handleBarcodeLookup(rawCode: string) {
+        setBarcodeScannerOpen(false);
+        setManualBarcodeOpen(false);
+
+        const parsed = parseBarcode(rawCode);
+        if (!parsed) {
+            await alertAsync('Código inválido', 'Informe um código EAN-13, EAN-8 ou UPC-A válido.');
+            return;
+        }
+
+        setLoading(true);
+        setBarcodeNotice(null);
+        try {
+            const alreadySaved = await foodRepo.getFoodItemByBarcode(parsed);
+            if (alreadySaved) {
+                const linked = await ensureSingleFoodItemLinked(alreadySaved, foodRepo, nutrientCatalogRepo);
+                populateFormFromItem(linked);
+                if (linked.originalImagePath) {
+                    const image = await foodRepo.getOriginalImageUrl(linked.originalImagePath);
+                    setOriginalImagePreview(image);
+                }
+                setBarcodeNotice('Este código de barras já está salvo. Abrindo para edição.');
+                return;
+            }
+
+            const draft = await productLookup.findByBarcode(parsed);
+            if (!draft) {
+                setBarcode(parsed);
+                setBarcodeNotice('Código de barras não encontrado no Open Food Facts. Preencha manualmente.');
+                return;
+            }
+
+            const activeTemplate = buildTemplate(templateKind);
+            const existingNutrientIds = new Set(
+                nutrients
+                    .map((nutrient) => nutrient.nutrientId)
+                    .filter((id): id is string => Boolean(id)),
+            );
+            const merged = mergeProductIntoTemplate(activeTemplate, draft, { existingNutrientIds });
+            setBarcode(merged.barcode);
+            setName(merged.name);
+            setBrand(merged.brandOrSource ?? '');
+            setIngredients(merged.ingredients ?? '');
+            setColumns(merged.columns.map(columnToDraft));
+            setNutrients(merged.nutrients.map(nutrientToDraft));
+            setSaved(false);
+            setBarcodeNotice('Dados preenchidos via Open Food Facts. Revise antes de salvar.');
+        } catch (cause) {
+            setBarcode(parsed);
+            await alertAsync(
+                'Erro',
+                cause instanceof ProductLookupError
+                    ? cause.message
+                    : 'Não foi possível consultar o código de barras.',
+            );
+        } finally {
+            setLoading(false);
+        }
+    }
+
     async function switchTemplate(nextKind: TemplateKind) {
         if (nextKind === templateKind) return;
         if (hasTypedNutritionValues(columns, nutrients)) {
@@ -284,6 +366,7 @@ export default function FoodScanScreen() {
                 name,
                 brandOrSource: brand,
                 ingredients,
+                barcode: barcode.trim() || null,
                 columns: [],
                 nutrients: [],
             },
@@ -423,7 +506,9 @@ export default function FoodScanScreen() {
                 certainty: field === 'amount'
                     ? value.trim() ? 'confirmed' as const : 'unknown' as const
                     : existing.certainty,
-                origin: field === 'amount' && value.trim() ? 'manual' as const : existing.origin,
+                origin: existing.origin === 'database' || (field === 'amount' && value.trim())
+                    ? 'manual' as const
+                    : existing.origin,
             };
             return { ...nutrient, values: { ...nutrient.values, [columnId]: changedValue } };
         }));
@@ -516,11 +601,53 @@ export default function FoodScanScreen() {
 
         setLoading(true);
         try {
+            const assignedCatalogIds = new Set(
+                parsedNutrients
+                    .map((nutrient) => nutrient.nutrientId)
+                    .filter((id): id is string => Boolean(id)),
+            );
+            const resolvedNutrients: FoodNutrient[] = [];
+            const newlyCreatedCustom: CustomNutrient[] = [];
+
+            for (let index = 0; index < parsedNutrients.length; index += 1) {
+                const parsed = parsedNutrients[index];
+                const draft = nutrients[index];
+                if (!parsed.nutrientId && draft?.pendingCustomOffKey) {
+                    const defaultUnit = parsed.values.find((value) => value.unit)?.unit ?? null;
+                    const created = await nutrientCatalogRepo.createCustomNutrient(parsed.label, defaultUnit);
+                    if (created.isCustom) {
+                        newlyCreatedCustom.push({
+                            id: created.id,
+                            name: created.name,
+                            normalizedName: normalizeNutrientName(created.name),
+                            defaultUnit: created.defaultUnit,
+                            createdAt: new Date(),
+                        });
+                    }
+                    const nextId = assignedCatalogIds.has(created.id) ? null : created.id;
+                    if (nextId) assignedCatalogIds.add(nextId);
+                    resolvedNutrients.push({ ...parsed, nutrientId: nextId });
+                } else {
+                    resolvedNutrients.push(parsed);
+                }
+            }
+
+            if (newlyCreatedCustom.length > 0) {
+                setCustomNutrients((current) => {
+                    const existingIds = new Set(current.map((entry) => entry.id));
+                    return [
+                        ...current,
+                        ...newlyCreatedCustom.filter((entry) => !existingIds.has(entry.id)),
+                    ];
+                });
+            }
+
             const validated = createFoodItem({
                 name: name.trim(),
                 brandOrSource: brand.trim() || null,
+                barcode: barcode.trim() || null,
                 nutritionColumns,
-                nutrients: parsedNutrients,
+                nutrients: resolvedNutrients,
                 ingredients: ingredients.trim() || null,
                 rawOcrText: rawText || null,
                 originalImagePath: existingItem?.originalImagePath ?? null,
@@ -532,12 +659,21 @@ export default function FoodScanScreen() {
             const savedItem = existingItem
                 ? await foodRepo.updateFoodItem(item, imageUri ?? undefined)
                 : await foodRepo.saveFoodItem(item, imageUri ?? undefined);
-            setExistingItem(savedItem);
+            populateFormFromItem(savedItem);
             setImageUri(null);
             setSaved(true);
             await alertAsync('Salvo', `${item.name} salvo com sucesso!`);
         } catch (cause) {
-            await alertAsync('Erro', cause instanceof Error ? cause.message : 'Não foi possível salvar o alimento.');
+            if (cause instanceof DuplicateBarcodeError) {
+                const duplicate = await foodRepo.getFoodItemById(cause.existingFoodItemId);
+                if (duplicate) {
+                    populateFormFromItem(duplicate);
+                }
+                setBarcodeNotice('Este código de barras já está salvo. Abrindo para edição.');
+                await alertAsync('Código já cadastrado', 'Este código de barras já pertence a um alimento salvo.');
+            } else {
+                await alertAsync('Erro', cause instanceof Error ? cause.message : 'Não foi possível salvar o alimento.');
+            }
         } finally {
             setLoading(false);
         }
@@ -576,13 +712,32 @@ export default function FoodScanScreen() {
                 Escaneie o rótulo nutricional ou preencha manualmente.
             </Text>
 
-            <Button
-                label={getFoodScanPrimaryActionLabel(loading)}
-                onPress={openCameraFlow}
-                variant="primary"
-                loading={loading}
-                style={styles.scanButton}
-            />
+            <View style={styles.barcodeActions}>
+                <Button
+                    label="Ler código de barras"
+                    onPress={() => setBarcodeScannerOpen(true)}
+                    variant="primary"
+                    loading={loading}
+                />
+                <Button
+                    label="Digitar código"
+                    onPress={() => setManualBarcodeOpen(true)}
+                    variant="secondary"
+                    disabled={loading}
+                />
+                <Button
+                    label={getFoodScanPrimaryActionLabel(loading)}
+                    onPress={openCameraFlow}
+                    variant="ghost"
+                    loading={loading}
+                />
+            </View>
+
+            {barcodeNotice ? (
+                <Card style={styles.noticeCard}>
+                    <Text style={styles.noticeText}>{barcodeNotice}</Text>
+                </Card>
+            ) : null}
 
             {originalImagePreview ? (
                 <Card style={styles.imageCard}>
@@ -604,6 +759,13 @@ export default function FoodScanScreen() {
                 <Text style={styles.sectionTitle}>Informações</Text>
                 <Input label="Nome do Alimento *" value={name} onChangeText={setName} placeholder="ex: Aveia Quaker" />
                 <Input label="Marca / Fonte" value={brand} onChangeText={setBrand} placeholder="ex: Quaker" />
+                <Input
+                    label="Código de barras"
+                    value={barcode}
+                    onChangeText={setBarcode}
+                    keyboardType="number-pad"
+                    placeholder="ex: 7896004009377"
+                />
                 <View style={styles.switchRow}>
                     <Text style={styles.formLabel}>Disponível para planejamento</Text>
                     <Switch value={availableForPlanning} onValueChange={setAvailableForPlanning} />
@@ -712,6 +874,11 @@ export default function FoodScanScreen() {
                                                 )}
                                             />
                                         )}
+                                        {value.origin === 'database' && value.amount.trim().length > 0 && (
+                                            <View style={styles.offBadge}>
+                                                <Text style={styles.offBadgeText}>Open Food Facts</Text>
+                                            </View>
+                                        )}
                                         {columnIndex === 0 && value.origin === 'derived' && (
                                             <Text style={styles.certaintyText}>Calculado</Text>
                                         )}
@@ -723,6 +890,13 @@ export default function FoodScanScreen() {
                             onPress={() => removeNutrient(nutrient.id)} />
                     </View>
                 ))}
+                {nutrients.some((nutrient) =>
+                    Object.values(nutrient.values).some(
+                        (value) => value.origin === 'database' && value.amount.trim().length > 0,
+                    ),
+                ) && (
+                    <Text style={styles.offAttribution}>{OPEN_FOOD_FACTS_ATTRIBUTION}</Text>
+                )}
                 <Button label="+ Adicionar nutriente" variant="secondary" onPress={addNutrient} />
                 <Input
                     label="Ingredientes"
@@ -741,6 +915,23 @@ export default function FoodScanScreen() {
                 onSelect={handleSelectNutrient}
                 onCreateCustom={handleCreateCustomNutrient}
                 onClose={() => setPickerRowId(null)}
+            />
+
+            <BarcodeScannerModal
+                visible={barcodeScannerOpen}
+                onDetected={handleBarcodeLookup}
+                onFallbackToManual={() => {
+                    setBarcodeScannerOpen(false);
+                    setManualBarcodeOpen(true);
+                }}
+                onClose={() => setBarcodeScannerOpen(false)}
+            />
+
+            <ManualBarcodeModal
+                visible={manualBarcodeOpen}
+                initialValue={barcode}
+                onSubmit={handleBarcodeLookup}
+                onClose={() => setManualBarcodeOpen(false)}
             />
 
             <Button
@@ -776,6 +967,18 @@ const styles = StyleSheet.create({
     },
     scanButton: {
         marginBottom: Spacing.md,
+    },
+    barcodeActions: {
+        gap: Spacing.xs,
+        marginBottom: Spacing.md,
+    },
+    noticeCard: {
+        marginBottom: Spacing.md,
+        borderColor: Colors.primary,
+    },
+    noticeText: {
+        color: Colors.textPrimary,
+        fontSize: 13,
     },
     ocrCard: {
         marginBottom: Spacing.md,
@@ -907,6 +1110,25 @@ const styles = StyleSheet.create({
     certaintyText: {
         color: Colors.textSecondary,
         fontSize: 12,
+    },
+    offBadge: {
+        paddingHorizontal: Spacing.xs + 2,
+        paddingVertical: 2,
+        borderRadius: Radius.sm,
+        borderWidth: 1,
+        borderColor: Colors.primary,
+        backgroundColor: Colors.surfaceElevated,
+    },
+    offBadgeText: {
+        color: Colors.primary,
+        fontSize: 11,
+        fontWeight: '600',
+    },
+    offAttribution: {
+        color: Colors.textDisabled,
+        fontSize: 12,
+        marginTop: Spacing.sm,
+        marginBottom: Spacing.xs,
     },
     sectionTitle: {
         fontSize: 14,
