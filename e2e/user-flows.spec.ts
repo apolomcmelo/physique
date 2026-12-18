@@ -534,6 +534,46 @@ test.describe('authenticated user flows', () => {
         expect(offCallsForSucrilhos).toBe(1);
     });
 
+    test('reads ingredients from a cropped photo with mocked OCR', async ({ page }) => {
+        await page.addInitScript(() => {
+            (window as unknown as {
+                __PHYSIQUE_MOCK_OCR__?: () => Promise<{ rawText: string; ingredients: string | null }>;
+            }).__PHYSIQUE_MOCK_OCR__ = async () => ({
+                rawText: 'Ingredientes: Farinha de aveia integral, sal marinho.\nContém glúten.',
+                ingredients: 'Farinha de aveia integral, sal marinho. Contém glúten.',
+            });
+        });
+
+        await page.goto('/food/scan', { waitUntil: 'domcontentloaded' });
+        await expect(page.getByText('Ler ingredientes (foto)', { exact: true })).toBeVisible();
+
+        // 1x1 valid PNG
+        const pngBuffer = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64',
+        );
+
+        const [fileChooser] = await Promise.all([
+            page.waitForEvent('filechooser'),
+            page.getByText('Ler ingredientes (foto)', { exact: true }).click(),
+        ]);
+        await fileChooser.setFiles({
+            name: 'ingredients-label.png',
+            mimeType: 'image/png',
+            buffer: pngBuffer,
+        });
+
+        await expect(page.getByText('Recortar ingredientes', { exact: true })).toBeVisible();
+        await expect(page.locator('.reactEasyCrop_Container')).toBeVisible();
+
+        await page.getByText('Confirmar recorte', { exact: true }).click();
+
+        await expect(page.getByPlaceholder('Farinha de aveia, sal...')).toHaveValue(
+            'Farinha de aveia integral, sal marinho. Contém glúten.',
+        );
+        await expect(page.getByText('Imagem original do rótulo', { exact: true })).toBeVisible();
+    });
+
     test('shows missing nutrition values as incomplete, not zero', async ({ page }) => {
         await page.goto('/', { waitUntil: 'domcontentloaded' });
         await expect(page.getByText('Visão Geral', { exact: true })).toBeVisible();

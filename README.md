@@ -67,7 +67,7 @@ Vercel is configured to run `npm run build` and serve `dist/`. Configure environ
 - Strict, all-or-nothing CSV validation and preview, using the same contract the generated LLM prompts request.
 - Actual workout values, final-set recording, **60-second default rest**, timed HIT and recovery of an already-loaded workout while offline.
 - Free-text meal-consumption history, separate from the scheduled meal plan; no automatic meal nutrition calculation.
-- Full structured nutrition labels, including arbitrary vitamins/minerals, reviewed and corrected after OCR; all foods marked available for planning feed the prompt.
+- Full structured nutrition labels using built-in UE/Portugal, Brasil, and blank templates with a searchable nutrient catalog (plus private custom nutrients), EAN/UPC barcode lookup via Open Food Facts (ODbL attribution), and cropped photo OCR dedicated to ingredients ("Ler ingredientes (foto)"); all foods marked available for planning feed the prompt.
 - Dated measurements as the source of current values; goals with dated baselines.
 - Monthly photo galleries, four primary angles, same-angle comparisons and honest handling of unavailable sensors.
 - Exam date required before upload, timestamp-prefixed filenames, and matching download/prompt attachment names.

@@ -1,48 +1,85 @@
-import { createWorker } from 'tesseract.js';
-import { FoodNutrient, NutritionColumn } from '../../domain/entities/FoodItem';
-import { findFirstNutrientValue, parseNutritionLabelText } from './NutritionLabelParser';
+import { createWorker, PSM } from 'tesseract.js';
+import { preprocessImageForOcr, PreprocessOptions } from './ImagePreprocessor';
 
 export interface OcrResult {
     rawText: string;
-    columns: NutritionColumn[];
-    nutrients: FoodNutrient[];
-    nutritionData: Partial<{
-        calories: number;
-        proteinGrams: number;
-        carbsGrams: number;
-        fatGrams: number;
-        servingSizeGrams: number;
-        ingredients: string;
-    }>;
+    ingredients: string | null;
 }
 
-export async function recognizeNutritionLabel(imageUri: string): Promise<OcrResult> {
-    const worker = await createWorker('por+eng');
+const INGREDIENTS_COLON_HEADER = /\b(?:ingredientes?|ingredients?)\s*:\s*/i;
+const INGREDIENTS_LINE_HEADER = /(?:^|\n)\s*(?:ingredientes?|ingredients?)\s+/i;
+const ALLERGEN_LINE_PATTERN = /^(?:n[ãa]o\s+cont[ée]m|cont[ée]m|pode\s+conter|al[ée]rgicos|alerg[ée]nios|al[ée]rgenos|contains|may\s+contain|allergens?)\b/i;
+const NUTRITION_SECTION_PATTERN = /^(?:informa[çc][ãa]o\s+nutricional|declara[çc][ãa]o\s+nutricional|tabela\s+nutricional|nutrition\s+facts)\b/i;
+
+function collapseWhitespace(text: string): string {
+    return text.replace(/\s+/g, ' ').trim();
+}
+
+export function extractIngredients(rawText: string): string | null {
+    const normalized = rawText.replace(/\r\n?/g, '\n');
+    const match = INGREDIENTS_COLON_HEADER.exec(normalized) ?? INGREDIENTS_LINE_HEADER.exec(normalized);
+    if (!match) return null;
+
+    const afterHeader = normalized.slice(match.index + match[0].length);
+    const rawParagraphs = afterHeader.split(/\n\s*\n/);
+    const kept: string[] = [];
+
+    for (let index = 0; index < rawParagraphs.length; index += 1) {
+        const lines = rawParagraphs[index]
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean);
+
+        const keptLines: string[] = [];
+        for (const line of lines) {
+            if (NUTRITION_SECTION_PATTERN.test(line)) break;
+            keptLines.push(line);
+        }
+
+        const paragraph = collapseWhitespace(keptLines.join(' '));
+        if (!paragraph) {
+            if (index === 0) continue;
+            break;
+        }
+
+        if (kept.length === 0) {
+            kept.push(paragraph);
+            continue;
+        }
+
+        if (ALLERGEN_LINE_PATTERN.test(paragraph)) {
+            kept.push(paragraph);
+            continue;
+        }
+
+        break;
+    }
+
+    return kept.length > 0 ? kept.join(' ') : null;
+}
+
+export async function recognizeNutritionLabel(
+    imageUri: string,
+    options?: PreprocessOptions,
+): Promise<OcrResult> {
+    const mockOcr = (
+        globalThis as { __PHYSIQUE_MOCK_OCR__?: (uri: string) => Promise<OcrResult> | OcrResult }
+    ).__PHYSIQUE_MOCK_OCR__;
+    if (typeof mockOcr === 'function') {
+        return await mockOcr(imageUri);
+    }
+
+    const processedUri = await preprocessImageForOcr(imageUri, options);
+    const worker = await createWorker('por');
 
     try {
-        const { data } = await worker.recognize(imageUri);
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+        const { data } = await worker.recognize(processedUri);
         const rawText = data.text ?? '';
-        const parsed = parseNutritionLabelText(rawText);
-        const nutritionData: OcrResult['nutritionData'] = {};
-
-        const legacyFields: Array<[keyof OcrResult['nutritionData'], string[]]> = [
-            ['calories', ['Calorias', 'Valor energético', 'Energia', 'Calories', 'Energy']],
-            ['proteinGrams', ['Proteínas', 'Proteína', 'Protein']],
-            ['carbsGrams', ['Carboidratos', 'Carboidrato', 'Carbohydrates', 'Total carbs']],
-            ['fatGrams', ['Gorduras totais', 'Gordura total', 'Total fat', 'Lipídios']],
-        ];
-        for (const [field, labels] of legacyFields) {
-            const value = findFirstNutrientValue(parsed, labels);
-            if (value !== undefined) Object.assign(nutritionData, { [field]: value });
-        }
-        if (parsed.servingSizeGrams !== undefined) nutritionData.servingSizeGrams = parsed.servingSizeGrams;
-        if (parsed.ingredients !== undefined) nutritionData.ingredients = parsed.ingredients;
 
         return {
             rawText,
-            columns: parsed.columns,
-            nutrients: parsed.nutrients,
-            nutritionData,
+            ingredients: extractIngredients(rawText),
         };
     } finally {
         await worker.terminate();

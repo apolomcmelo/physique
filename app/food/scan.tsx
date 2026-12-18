@@ -49,13 +49,13 @@ import { Button } from '../../src/ui/components/Button';
 import { Card } from '../../src/ui/components/Card';
 import { Input } from '../../src/ui/components/Input';
 import { BarcodeScannerModal } from '../../src/ui/components/food/BarcodeScannerModal';
+import { IngredientsCropModal } from '../../src/ui/components/food/IngredientsCropModal';
 import { ManualBarcodeModal } from '../../src/ui/components/food/ManualBarcodeModal';
 import { NutrientOption, NutrientPickerModal } from '../../src/ui/components/food/NutrientPickerModal';
 import { useRepositories } from '../../src/ui/hooks/useSupabase';
 import { Colors, Radius, Spacing } from '../../src/ui/theme';
 import { alertAsync, confirmAsync } from '../../src/ui/utils/dialogs';
-import { shouldOpenInAppCamera } from './capture';
-import { FOOD_SCAN_RECOGNIZED_TEXT_LABEL, getFoodScanPrimaryActionLabel } from './copy';
+import { FOOD_SCAN_RECOGNIZED_TEXT_LABEL } from './copy';
 
 interface ColumnDraft {
     id: string;
@@ -148,6 +148,7 @@ export default function FoodScanScreen() {
     const [templateKind, setTemplateKind] = useState<TemplateKind>('eu');
     const [loading, setLoading] = useState(false);
     const [cameraOpen, setCameraOpen] = useState(false);
+    const [pendingCropUri, setPendingCropUri] = useState<string | null>(null);
     const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
     const [manualBarcodeOpen, setManualBarcodeOpen] = useState(false);
     const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null);
@@ -224,54 +225,49 @@ export default function FoodScanScreen() {
         return () => { cancelled = true; };
     }, [foodItemId, foodRepo, nutrientCatalogRepo]);
 
-    async function processImageUri(uri: string) {
+    async function runIngredientsOcr(originalUri: string, croppedUri: string) {
         setLoading(true);
         setSaved(false);
-        setName('');
-        setBrand('');
-        setRawText('');
-        setIngredients('');
-        setColumns([emptyColumn()]);
-        setNutrients([]);
-        setImageUri(uri);
-        setOriginalImagePreview(uri);
+        setImageUri(originalUri);
+        setOriginalImagePreview(originalUri);
         try {
-            const result = await recognizeNutritionLabel(uri);
+            const result = await recognizeNutritionLabel(croppedUri);
             setRawText(result.rawText);
-            setColumns(result.columns.map(columnToDraft));
-            setNutrients(result.nutrients.map(nutrientToDraft));
-            setIngredients(result.nutritionData.ingredients ?? '');
+            const extracted = result.ingredients ?? (result.rawText.trim() || null);
+            if (!extracted) {
+                await alertAsync('Aviso', 'Não foi possível identificar ingredientes na imagem. Preencha manualmente.');
+                return;
+            }
+            if (ingredients.trim().length > 0) {
+                const confirmed = await confirmAsync(
+                    'Substituir ingredientes?',
+                    'O campo Ingredientes já possui texto. Deseja substituir pelo texto lido da foto?',
+                );
+                if (!confirmed) return;
+            }
+            setIngredients(extracted);
         } catch {
-            await alertAsync('Erro', 'Não foi possível ler o rótulo. Preencha manualmente.');
+            await alertAsync('Erro', 'Não foi possível ler os ingredientes. Preencha manualmente.');
         } finally {
             setLoading(false);
         }
     }
 
-    async function scanFromPickerCamera() {
-        const result = await ImagePicker.launchCameraAsync({
+    async function pickIngredientsPhoto() {
+        const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
             quality: 0.8,
         });
 
-        if (result.canceled || !result.assets[0]) return;
-        await processImageUri(result.assets[0].uri);
+        if (result.canceled || !result.assets?.[0]?.uri) return;
+        setPendingCropUri(result.assets[0].uri);
     }
 
-    async function openCameraFlow() {
-        if (shouldOpenInAppCamera(Platform.OS, globalThis.navigator?.mediaDevices)) {
-            if (!cameraPermission?.granted) {
-                const permissionResult = await requestCameraPermission();
-                if (!permissionResult.granted) {
-                    await alertAsync('Permissão necessária', 'Permita o acesso à câmera para importar o rótulo.');
-                    return;
-                }
-            }
-            setCameraOpen(true);
-            return;
-        }
-
-        await scanFromPickerCamera();
+    async function handleIngredientsCropConfirm(croppedUri: string) {
+        const originalUri = pendingCropUri;
+        setPendingCropUri(null);
+        if (!originalUri) return;
+        await runIngredientsOcr(originalUri, croppedUri);
     }
 
     async function captureFromInAppCamera() {
@@ -284,7 +280,7 @@ export default function FoodScanScreen() {
             }
 
             setCameraOpen(false);
-            await processImageUri(photo.uri);
+            setPendingCropUri(photo.uri);
         } catch {
             await alertAsync('Erro', 'Não foi possível capturar a imagem.');
         }
@@ -726,8 +722,8 @@ export default function FoodScanScreen() {
                     disabled={loading}
                 />
                 <Button
-                    label={getFoodScanPrimaryActionLabel(loading)}
-                    onPress={openCameraFlow}
+                    label="Ler ingredientes (foto)"
+                    onPress={pickIngredientsPhoto}
                     variant="ghost"
                     loading={loading}
                 />
@@ -932,6 +928,13 @@ export default function FoodScanScreen() {
                 initialValue={barcode}
                 onSubmit={handleBarcodeLookup}
                 onClose={() => setManualBarcodeOpen(false)}
+            />
+
+            <IngredientsCropModal
+                visible={pendingCropUri !== null}
+                imageUri={pendingCropUri}
+                onConfirm={handleIngredientsCropConfirm}
+                onClose={() => setPendingCropUri(null)}
             />
 
             <Button
