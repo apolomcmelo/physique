@@ -1,8 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Button } from '../Button';
 import { Colors, Radius, Spacing } from '../../theme';
+import {
+    BarcodeTrackCapabilities,
+    buildBarcodeVideoConstraints,
+    pickTrackEnhancements,
+} from './barcodeCamera';
+
+function createWebBarcodeReader() {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { BrowserMultiFormatReader } = require('@zxing/browser') as typeof import('@zxing/browser');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { BarcodeFormat, DecodeHintType } = require('@zxing/library') as typeof import('@zxing/library');
+
+    const hints = new Map();
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+    ]);
+    hints.set(DecodeHintType.TRY_HARDER, true);
+
+    return new BrowserMultiFormatReader(hints);
+}
 
 interface BarcodeScannerModalProps {
     visible: boolean;
@@ -18,13 +41,18 @@ export function BarcodeScannerModal({
     onClose,
 }: BarcodeScannerModalProps) {
     const [cameraError, setCameraError] = useState<string | null>(null);
+    const [photoError, setPhotoError] = useState<string | null>(null);
+    const [decodingPhoto, setDecodingPhoto] = useState(false);
     const [permission, requestPermission] = useCameraPermissions();
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const detectedRef = useRef(false);
+    const stopControlsRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
         if (!visible) {
             setCameraError(null);
+            setPhotoError(null);
+            setDecodingPhoto(false);
             detectedRef.current = false;
             return;
         }
@@ -42,7 +70,6 @@ export function BarcodeScannerModal({
         }
 
         let cancelled = false;
-        let stopControls: (() => void) | null = null;
 
         async function startWebScanner() {
             if (!globalThis.navigator?.mediaDevices?.getUserMedia) {
@@ -50,22 +77,11 @@ export function BarcodeScannerModal({
                 return;
             }
             try {
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                const { BrowserMultiFormatReader } = require('@zxing/browser') as typeof import('@zxing/browser');
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                const { BarcodeFormat, DecodeHintType } = require('@zxing/library') as typeof import('@zxing/library');
                 if (cancelled || !videoRef.current) return;
 
-                const hints = new Map();
-                hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-                    BarcodeFormat.EAN_13,
-                    BarcodeFormat.EAN_8,
-                    BarcodeFormat.UPC_A,
-                ]);
-
-                const reader = new BrowserMultiFormatReader(hints);
+                const reader = createWebBarcodeReader();
                 const controls = await reader.decodeFromConstraints(
-                    { video: { facingMode: { ideal: 'environment' } } },
+                    { video: buildBarcodeVideoConstraints() },
                     videoRef.current,
                     (result) => {
                         if (result && !detectedRef.current && !cancelled) {
@@ -79,7 +95,21 @@ export function BarcodeScannerModal({
                     controls.stop();
                     return;
                 }
-                stopControls = () => controls.stop();
+                stopControlsRef.current = () => controls.stop();
+
+                try {
+                    const capabilities = controls.streamVideoCapabilitiesGet?.(
+                        (track) => [track],
+                    ) as BarcodeTrackCapabilities | undefined;
+                    const enhancements = pickTrackEnhancements(capabilities);
+                    if (Object.keys(enhancements).length > 0) {
+                        await controls.streamVideoConstraintsApply?.({
+                            advanced: [enhancements as MediaTrackConstraintSet],
+                        });
+                    }
+                } catch {
+                    // Ignore unsupported camera track enhancements
+                }
             } catch {
                 if (!cancelled) {
                     setCameraError('Não foi possível abrir a câmera. Verifique as permissões ou digite o código.');
@@ -91,9 +121,36 @@ export function BarcodeScannerModal({
 
         return () => {
             cancelled = true;
-            stopControls?.();
+            stopControlsRef.current?.();
+            stopControlsRef.current = null;
         };
     }, [visible, onDetected, permission?.granted, requestPermission]);
+
+    async function handleCapturePhoto() {
+        setPhotoError(null);
+        setDecodingPhoto(true);
+        try {
+            const picked = await ImagePicker.launchCameraAsync({
+                mediaTypes: ImagePicker.MediaTypeOptions.Images,
+                quality: 1,
+            });
+            if (picked.canceled || !picked.assets?.[0]?.uri) {
+                return;
+            }
+
+            const reader = createWebBarcodeReader();
+            const result = await reader.decodeFromImageUrl(picked.assets[0].uri);
+            if (!detectedRef.current) {
+                detectedRef.current = true;
+                stopControlsRef.current?.();
+                onDetected(result.getText());
+            }
+        } catch {
+            setPhotoError('Não foi possível ler o código na foto. Tente novamente ou digite o código.');
+        } finally {
+            setDecodingPhoto(false);
+        }
+    }
 
     return (
         <Modal
@@ -155,7 +212,21 @@ export function BarcodeScannerModal({
                         </View>
                     )}
 
+                    {photoError ? (
+                        <View style={styles.errorBox}>
+                            <Text style={styles.errorText}>{photoError}</Text>
+                        </View>
+                    ) : null}
+
                     <View style={styles.actions}>
+                        {Platform.OS === 'web' ? (
+                            <Button
+                                label={decodingPhoto ? 'Lendo foto...' : 'Tirar foto do código'}
+                                variant="secondary"
+                                disabled={decodingPhoto}
+                                onPress={handleCapturePhoto}
+                            />
+                        ) : null}
                         <Button
                             label="Digitar código"
                             variant="secondary"
