@@ -92,7 +92,7 @@ export default function NutritionScreen() {
                     message="Importe um rótulo com a câmera ou cadastre manualmente sua tabela nutricional."
                     action={{
                         label: FOOD_IMPORT_ACTION_LABEL,
-                        onPress: navigateToFoodScan,
+                        onPress: () => navigateToFoodScan(),
                     }}
                 />
             ) : (

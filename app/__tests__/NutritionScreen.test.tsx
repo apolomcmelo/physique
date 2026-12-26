@@ -1,13 +1,14 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { FoodItem } from '../../src/domain/entities/FoodItem';
 import { resetFoodNutrientsLinkedFlag } from '../../src/domain/use-cases/food/LinkFoodNutrients';
 
 const mockGetFoodItems = jest.fn();
 const mockGetCustomNutrients = jest.fn();
-const mockNavigateToFoodScan = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('expo-router', () => ({
+    router: { push: (...args: unknown[]) => mockPush(...args) },
     useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
 }));
 
@@ -23,10 +24,6 @@ const mockRepositories = {
 
 jest.mock('../../src/ui/hooks/useSupabase', () => ({
     useRepositories: () => mockRepositories,
-}));
-
-jest.mock('../food/navigation', () => ({
-    navigateToFoodScan: (...args: unknown[]) => mockNavigateToFoodScan(...args),
 }));
 
 const NutritionScreen = require('../(tabs)/nutrition').default;
@@ -77,5 +74,17 @@ describe('NutritionScreen', () => {
 
         await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
         expect(screen.getAllByText('Importar rótulo')).toHaveLength(1);
+    });
+
+    it('navigates to /food/scan without an id param when pressing the empty-state "Importar rótulo" button', async () => {
+        mockGetFoodItems.mockResolvedValue([]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Sem alimentos cadastrados')).toBeTruthy());
+        const importButtons = screen.getAllByText('Importar rótulo');
+        fireEvent.press(importButtons[1], { nativeEvent: {} });
+
+        expect(mockPush).toHaveBeenCalledWith('/food/scan');
     });
 });
