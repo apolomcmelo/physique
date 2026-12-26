@@ -661,6 +661,7 @@ export default function FoodScanScreen() {
             setImageUri(null);
             setSaved(true);
             await alertAsync('Salvo', `${item.name} salvo com sucesso!`);
+            leaveFoodScan();
         } catch (cause) {
             if (cause instanceof DuplicateBarcodeError) {
                 const duplicate = await foodRepo.getFoodItemById(cause.existingFoodItemId);
