@@ -1,7 +1,10 @@
 import { router } from 'expo-router';
 
 export function navigateToFoodScan(foodItemId?: string) {
-    router.push(foodItemId
-        ? { pathname: '/food/scan', params: { id: foodItemId } }
+    const id = typeof foodItemId === 'string' && foodItemId.trim().length > 0
+        ? foodItemId
+        : undefined;
+    router.push(id
+        ? { pathname: '/food/scan', params: { id } }
         : '/food/scan');
 }
