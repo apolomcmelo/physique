@@ -12,6 +12,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { recognizeNutritionLabel } from '../../src/adapters/ocr/TesseractOcrAdapter';
 import {
     createFoodItem,
@@ -53,9 +54,10 @@ import { IngredientsCropModal } from '../../src/ui/components/food/IngredientsCr
 import { ManualBarcodeModal } from '../../src/ui/components/food/ManualBarcodeModal';
 import { NutrientOption, NutrientPickerModal } from '../../src/ui/components/food/NutrientPickerModal';
 import { useRepositories } from '../../src/ui/hooks/useSupabase';
-import { Colors, Radius, Spacing } from '../../src/ui/theme';
+import { Colors, Radius, Spacing, Typography } from '../../src/ui/theme';
 import { alertAsync, confirmAsync } from '../../src/ui/utils/dialogs';
 import { FOOD_SCAN_RECOGNIZED_TEXT_LABEL } from './copy';
+import { leaveFoodScan } from './navigation';
 
 interface ColumnDraft {
     id: string;
@@ -702,11 +704,18 @@ export default function FoodScanScreen() {
     }
 
     return (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-            <Text style={styles.title}>{existingItem ? 'Corrigir Alimento' : 'Importar Alimento'}</Text>
-            <Text style={styles.subtitle}>
-                Escaneie o rótulo nutricional ou preencha manualmente.
-            </Text>
+        <SafeAreaView style={styles.safe}>
+            <View style={styles.topBar}>
+                <TouchableOpacity onPress={() => leaveFoodScan()} style={styles.backBtn}>
+                    <Text style={[Typography.label, { color: Colors.textSecondary }]}>← Voltar</Text>
+                </TouchableOpacity>
+                <Text style={styles.title}>{existingItem ? 'Corrigir Alimento' : 'Importar Alimento'}</Text>
+                <View style={styles.topBarSpacer} />
+            </View>
+            <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+                <Text style={styles.subtitle}>
+                    Escaneie o rótulo nutricional ou preencha manualmente.
+                </Text>
 
             <View style={styles.barcodeActions}>
                 <Button
@@ -944,11 +953,30 @@ export default function FoodScanScreen() {
                 loading={loading}
                 style={styles.saveButton}
             />
-        </ScrollView>
+            </ScrollView>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
+    safe: {
+        flex: 1,
+        backgroundColor: Colors.background,
+    },
+    topBar: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingHorizontal: Spacing.md,
+        paddingTop: Spacing.md,
+        paddingBottom: Spacing.sm,
+    },
+    backBtn: {
+        width: 60,
+    },
+    topBarSpacer: {
+        width: 60,
+    },
     container: {
         flex: 1,
         backgroundColor: Colors.background,
@@ -961,7 +989,6 @@ const styles = StyleSheet.create({
         fontSize: 24,
         fontWeight: '700',
         color: Colors.textPrimary,
-        marginBottom: Spacing.xs,
     },
     subtitle: {
         fontSize: 14,

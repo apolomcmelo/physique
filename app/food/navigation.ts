@@ -8,3 +8,11 @@ export function navigateToFoodScan(foodItemId?: string) {
         ? { pathname: '/food/scan', params: { id } }
         : '/food/scan');
 }
+
+export function leaveFoodScan() {
+    if (router.canGoBack()) {
+        router.back();
+    } else {
+        router.replace('/(tabs)/nutrition');
+    }
+}

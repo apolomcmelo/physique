@@ -1,12 +1,18 @@
 const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockCanGoBack = jest.fn();
 
 jest.mock('expo-router', () => ({
     router: {
         push: (...args: unknown[]) => mockPush(...args),
+        back: (...args: unknown[]) => mockBack(...args),
+        replace: (...args: unknown[]) => mockReplace(...args),
+        canGoBack: (...args: unknown[]) => mockCanGoBack(...args),
     },
 }));
 
-const { navigateToFoodScan } = require('../food/navigation');
+const { navigateToFoodScan, leaveFoodScan } = require('../food/navigation');
 
 describe('navigateToFoodScan', () => {
     beforeEach(() => {
@@ -35,5 +41,29 @@ describe('navigateToFoodScan', () => {
             pathname: '/food/scan',
             params: { id },
         });
+    });
+});
+
+describe('leaveFoodScan', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('calls router.back() when router.canGoBack() is true', () => {
+        mockCanGoBack.mockReturnValue(true);
+
+        leaveFoodScan();
+
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('calls router.replace("/(tabs)/nutrition") when router.canGoBack() is false', () => {
+        mockCanGoBack.mockReturnValue(false);
+
+        leaveFoodScan();
+
+        expect(mockReplace).toHaveBeenCalledWith('/(tabs)/nutrition');
+        expect(mockBack).not.toHaveBeenCalled();
     });
 });
