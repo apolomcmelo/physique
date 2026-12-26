@@ -1,5 +1,5 @@
 import { FoodItem } from '../../src/domain/entities/FoodItem';
-import { formatMacroLine, formatNutrientValue } from '../food/format';
+import { formatMacroLine, formatNutrientValue, hasIncompleteNutrition } from '../food/format';
 
 function itemWithValues(values: Array<{ label: string; amount: number | null; unit: string | null }>): FoodItem {
     const columnId = 'serving';
@@ -63,5 +63,33 @@ describe('Nutrition display formatting', () => {
         item.nutrients[3].nutrientId = 'proteins';
 
         expect(formatMacroLine(item)).toBe('Energia 210 kcal • P 11g • C 28g • G 5,5g');
+    });
+
+    describe('hasIncompleteNutrition', () => {
+        it('is false when every value is confirmed and the basis is known', () => {
+            const item = itemWithValues([{ label: 'Calorias', amount: 100, unit: 'kcal' }]);
+
+            expect(hasIncompleteNutrition(item)).toBe(false);
+        });
+
+        it('is true when a basis amount is unknown', () => {
+            const item = itemWithValues([{ label: 'Calorias', amount: 100, unit: 'kcal' }]);
+            item.nutritionColumns[0] = { ...item.nutritionColumns[0], basisAmount: null, basisUnit: null };
+
+            expect(hasIncompleteNutrition(item)).toBe(true);
+        });
+
+        it('is true when a value is uncertain', () => {
+            const item = itemWithValues([{ label: 'Calorias', amount: 100, unit: 'kcal' }]);
+            item.nutrients[0].values[0].certainty = 'uncertain';
+
+            expect(hasIncompleteNutrition(item)).toBe(true);
+        });
+
+        it('is true when a value is unknown', () => {
+            const item = itemWithValues([{ label: 'Sódio', amount: null, unit: 'mg' }]);
+
+            expect(hasIncompleteNutrition(item)).toBe(true);
+        });
     });
 });

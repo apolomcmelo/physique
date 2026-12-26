@@ -15,8 +15,8 @@ import {
 } from '../../src/domain/use-cases/food/FormatFoodNutrition';
 import { ensureFoodNutrientsLinked } from '../../src/domain/use-cases/food/LinkFoodNutrients';
 import { Button } from '../../src/ui/components/Button';
-import { Card } from '../../src/ui/components/Card';
 import { EmptyState } from '../../src/ui/components/EmptyState';
+import { FoodAccordionItem } from '../../src/ui/components/food/FoodAccordionItem';
 import { Typography as TypographyText } from '../../src/ui/components/Typography';
 import { useRepositories } from '../../src/ui/hooks/useSupabase';
 import { Colors, Spacing } from '../../src/ui/theme';
@@ -24,7 +24,7 @@ import {
     FOOD_IMPORT_ACTION_LABEL,
     FOOD_IMPORT_HINT,
 } from '../food/copy';
-import { formatMacroLine, formatNutrientValue } from '../food/format';
+import { formatMacroLine, formatNutrientValue, hasIncompleteNutrition } from '../food/format';
 import { navigateToFoodScan } from '../food/navigation';
 
 export default function NutritionScreen() {
@@ -33,6 +33,22 @@ export default function NutritionScreen() {
     const [foods, setFoods] = useState<FoodItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
+
+    const toggleItem = (id: string) => {
+        setExpandedIds((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
+    const allExpanded = foods.length > 0 && foods.every((food) => expandedIds.has(food.id));
+
+    const toggleAll = () => {
+        setExpandedIds(allExpanded ? new Set() : new Set(foods.map((food) => food.id)));
+    };
 
     useFocusEffect(useCallback(() => {
         let active = true;
@@ -40,6 +56,7 @@ export default function NutritionScreen() {
             try {
                 setLoading(true);
                 setError(null);
+                setExpandedIds(new Set());
                 await ensureFoodNutrientsLinked(foodRepo, nutrientCatalogRepo);
                 const data = await foodRepo.getFoodItems();
                 if (active) setFoods(data);
@@ -96,88 +113,109 @@ export default function NutritionScreen() {
                     }}
                 />
             ) : (
-                <ScrollView
-                    style={styles.list}
-                    contentContainerStyle={styles.listContent}
-                    showsVerticalScrollIndicator={false}
-                >
-                    {foods.map((item) => (
-                        <Card key={item.id} style={styles.foodCard}>
-                            <TypographyText variant="h4" color={Colors.textPrimary}>
-                                {item.name}
+                <>
+                    <View style={styles.listActions}>
+                        <TouchableOpacity
+                            style={styles.toggleAllBtn}
+                            onPress={toggleAll}
+                            accessibilityRole="button"
+                        >
+                            <TypographyText variant="label" color={Colors.primary}>
+                                {allExpanded ? 'Recolher todos' : 'Expandir todos'}
                             </TypographyText>
-
-                            {item.brandOrSource ? (
-                                <TypographyText variant="bodySmall" color={Colors.textSecondary}>
-                                    {item.brandOrSource}
-                                </TypographyText>
-                            ) : null}
-
-                            <TypographyText variant="body" color={Colors.textSecondary} style={styles.macroLine}>
-                                {formatMacroLine(item)}
-                            </TypographyText>
-
-                            <TypographyText variant="bodySmall" color={Colors.textDisabled}>
-                                {item.nutritionColumns.map((column) => {
-                                    const basis = column.basisAmount === null || !column.basisUnit
-                                        ? 'base desconhecida'
-                                        : `${column.basisAmount.toLocaleString('pt-BR')} ${column.basisUnit}`;
-                                    return `${column.label}: ${basis}`;
-                                }).join(' • ')}
-                            </TypographyText>
-                            {(item.nutritionColumns.some((column) => column.basisAmount === null)
-                                || item.nutrients.some((nutrient) => nutrient.values.some(
-                                    (value) => value.certainty !== 'confirmed' || value.amount === null,
-                                ))) && (
-                                <TypographyText variant="bodySmall" color={Colors.warning}>
-                                    Tabela incompleta ou com valores incertos — revise antes do planejamento.
-                                </TypographyText>
-                            )}
-
-                            <View style={styles.nutritionTable}>
-                                {item.nutrients.map((nutrient) => {
-                                    const values = nutrient.values.map((value) => formatNutrientValue(nutrient, value));
-                                    const derived = derivePer100g(nutrient, item.nutritionColumns);
-                                    if (derived) {
-                                        values.push(`${nutrient.label}: ${derived.amount!.toLocaleString('pt-BR')} ${derived.unit} (calculado por 100 g)`);
-                                    }
-                                    return (
-                                        <TypographyText key={nutrient.id} variant="bodySmall" color={Colors.textSecondary}>
-                                            {values.join(' • ')}
-                                        </TypographyText>
-                                    );
-                                })}
-                                {item.nutrients.length === 0 && (
-                                    <TypographyText variant="bodySmall" color={Colors.textDisabled}>
-                                        Tabela incompleta — nenhum nutriente informado.
-                                    </TypographyText>
-                                )}
-                            </View>
-
-                            {item.ingredients ? (
-                                <TypographyText variant="bodySmall" color={Colors.textSecondary} style={styles.ingredients}>
-                                    Ingredientes: {item.ingredients}
-                                </TypographyText>
-                            ) : null}
-                            <TypographyText variant="bodySmall" color={Colors.textDisabled}>
-                                {item.availableForPlanning ? 'Disponível para planejamento' : 'Indisponível para planejamento'}
-                            </TypographyText>
-                            {item.originalImagePath && (
-                                <TypographyText variant="bodySmall" color={Colors.textDisabled}>
-                                    Imagem original preservada
-                                </TypographyText>
-                            )}
-                            {hasDatabaseOriginValues(item) && (
-                                <TypographyText variant="bodySmall" color={Colors.textDisabled}>
-                                    {OPEN_FOOD_FACTS_ATTRIBUTION}
-                                </TypographyText>
-                            )}
-                            <Button label="Corrigir rótulo" variant="ghost" onPress={() => navigateToFoodScan(item.id)} />
-                        </Card>
-                    ))}
-                </ScrollView>
+                        </TouchableOpacity>
+                    </View>
+                    <ScrollView
+                        style={styles.list}
+                        contentContainerStyle={styles.listContent}
+                        showsVerticalScrollIndicator={false}
+                    >
+                        {foods.map((item) => (
+                            <FoodAccordionItem
+                                key={item.id}
+                                id={item.id}
+                                name={item.name}
+                                expanded={expandedIds.has(item.id)}
+                                incomplete={hasIncompleteNutrition(item)}
+                                onToggle={() => toggleItem(item.id)}
+                            >
+                                <FoodDetails item={item} />
+                            </FoodAccordionItem>
+                        ))}
+                    </ScrollView>
+                </>
             )}
         </SafeAreaView>
+    );
+}
+
+function FoodDetails({ item }: { item: FoodItem }) {
+    return (
+        <>
+            {item.brandOrSource ? (
+                <TypographyText variant="bodySmall" color={Colors.textSecondary}>
+                    {item.brandOrSource}
+                </TypographyText>
+            ) : null}
+
+            <TypographyText variant="body" color={Colors.textSecondary} style={styles.macroLine}>
+                {formatMacroLine(item)}
+            </TypographyText>
+
+            <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                {item.nutritionColumns.map((column) => {
+                    const basis = column.basisAmount === null || !column.basisUnit
+                        ? 'base desconhecida'
+                        : `${column.basisAmount.toLocaleString('pt-BR')} ${column.basisUnit}`;
+                    return `${column.label}: ${basis}`;
+                }).join(' • ')}
+            </TypographyText>
+            {hasIncompleteNutrition(item) && (
+                <TypographyText variant="bodySmall" color={Colors.warning}>
+                    Tabela incompleta ou com valores incertos — revise antes do planejamento.
+                </TypographyText>
+            )}
+
+            <View style={styles.nutritionTable}>
+                {item.nutrients.map((nutrient) => {
+                    const values = nutrient.values.map((value) => formatNutrientValue(nutrient, value));
+                    const derived = derivePer100g(nutrient, item.nutritionColumns);
+                    if (derived) {
+                        values.push(`${nutrient.label}: ${derived.amount!.toLocaleString('pt-BR')} ${derived.unit} (calculado por 100 g)`);
+                    }
+                    return (
+                        <TypographyText key={nutrient.id} variant="bodySmall" color={Colors.textSecondary}>
+                            {values.join(' • ')}
+                        </TypographyText>
+                    );
+                })}
+                {item.nutrients.length === 0 && (
+                    <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                        Tabela incompleta — nenhum nutriente informado.
+                    </TypographyText>
+                )}
+            </View>
+
+            {item.ingredients ? (
+                <TypographyText variant="bodySmall" color={Colors.textSecondary} style={styles.ingredients}>
+                    Ingredientes: {item.ingredients}
+                </TypographyText>
+            ) : null}
+            <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                {item.availableForPlanning ? 'Disponível para planejamento' : 'Indisponível para planejamento'}
+            </TypographyText>
+            {item.originalImagePath && (
+                <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                    Imagem original preservada
+                </TypographyText>
+            )}
+            {hasDatabaseOriginValues(item) && (
+                <TypographyText variant="bodySmall" color={Colors.textDisabled}>
+                    {OPEN_FOOD_FACTS_ATTRIBUTION}
+                </TypographyText>
+            )}
+            <Button label="Corrigir rótulo" variant="ghost" onPress={() => navigateToFoodScan(item.id)} />
+        </>
     );
 }
 
@@ -201,9 +239,10 @@ const styles = StyleSheet.create({
     },
     hint: { paddingHorizontal: Spacing.md, marginBottom: Spacing.sm },
     errorText: { paddingHorizontal: Spacing.md, marginBottom: Spacing.sm },
+    listActions: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: Spacing.md, marginBottom: Spacing.xs },
+    toggleAllBtn: { paddingVertical: Spacing.xs, paddingHorizontal: Spacing.sm },
     list: { flex: 1 },
     listContent: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.lg, gap: Spacing.sm },
-    foodCard: { gap: 4, overflow: 'hidden' },
     macroLine: { marginTop: 2, flexShrink: 1 },
     nutritionTable: { gap: 3, marginTop: Spacing.xs },
     ingredients: { marginTop: 4, flexShrink: 1 },

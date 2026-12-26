@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { FoodItem } from '../../src/domain/entities/FoodItem';
 import { resetFoodNutrientsLinkedFlag } from '../../src/domain/use-cases/food/LinkFoodNutrients';
 
@@ -7,9 +7,16 @@ const mockGetFoodItems = jest.fn();
 const mockGetCustomNutrients = jest.fn();
 const mockPush = jest.fn();
 
+jest.mock('@expo/vector-icons/Ionicons', () => () => null);
+
+let mockFocusCallback: (() => void) | null = null;
+
 jest.mock('expo-router', () => ({
     router: { push: (...args: unknown[]) => mockPush(...args) },
-    useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
+    useFocusEffect: (callback: () => void) => {
+        mockFocusCallback = callback;
+        require('react').useEffect(callback, [callback]);
+    },
 }));
 
 const mockRepositories = {
@@ -60,6 +67,18 @@ const SAMPLE_FOOD: FoodItem = {
     createdAt: new Date('2026-01-01T00:00:00Z'),
 };
 
+const INCOMPLETE_FOOD: FoodItem = {
+    ...SAMPLE_FOOD,
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'Granola',
+    brandOrSource: null,
+    ingredients: null,
+    nutritionColumns: [
+        { id: 'c1', label: 'Porção', basisAmount: null, basisUnit: null },
+    ],
+    nutrients: [],
+};
+
 describe('NutritionScreen', () => {
     beforeEach(() => {
         jest.clearAllMocks();
@@ -86,5 +105,115 @@ describe('NutritionScreen', () => {
         fireEvent.press(importButtons[1], { nativeEvent: {} });
 
         expect(mockPush).toHaveBeenCalledWith('/food/scan');
+    });
+
+    it('hides the expand/collapse-all control when there are no foods', async () => {
+        mockGetFoodItems.mockResolvedValue([]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Sem alimentos cadastrados')).toBeTruthy());
+        expect(screen.queryByText('Expandir todos')).toBeNull();
+        expect(screen.queryByText('Recolher todos')).toBeNull();
+    });
+
+    it('shows only the food name while an item is collapsed', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
+        expect(screen.queryByText('Quaker')).toBeNull();
+        expect(screen.queryByText(/^Energia 370 kcal/)).toBeNull();
+        expect(screen.queryByText('Ingredientes: Aveia integral')).toBeNull();
+        expect(screen.queryByText('Corrigir rótulo')).toBeNull();
+    });
+
+    it('expands an item when its name is pressed and collapses it on the next press', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
+        const header = screen.getByTestId(`food-item-header-${SAMPLE_FOOD.id}`);
+        expect(header).toHaveAccessibilityState({ expanded: false });
+
+        fireEvent.press(screen.getByText('Aveia em Flocos'));
+
+        expect(screen.getByText('Quaker')).toBeTruthy();
+        expect(screen.getByText('Ingredientes: Aveia integral')).toBeTruthy();
+        expect(screen.getByText('Corrigir rótulo')).toBeTruthy();
+        expect(header).toHaveAccessibilityState({ expanded: true });
+
+        fireEvent.press(screen.getByText('Aveia em Flocos'));
+
+        expect(screen.queryByText('Corrigir rótulo')).toBeNull();
+        expect(header).toHaveAccessibilityState({ expanded: false });
+    });
+
+    it('marks collapsed items whose nutrition table is incomplete', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD, INCOMPLETE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Granola')).toBeTruthy());
+        const markers = screen.getAllByLabelText('Tabela incompleta');
+        expect(markers).toHaveLength(1);
+        expect(within(screen.getByTestId(`food-item-header-${INCOMPLETE_FOOD.id}`))
+            .getByLabelText('Tabela incompleta')).toBeTruthy();
+    });
+
+    it('expands every item with "Expandir todos" and then offers "Recolher todos"', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD, INCOMPLETE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Expandir todos')).toBeTruthy());
+        fireEvent.press(screen.getByText('Expandir todos'));
+
+        expect(screen.getAllByText('Corrigir rótulo')).toHaveLength(2);
+        expect(screen.getByText('Recolher todos')).toBeTruthy();
+        expect(screen.queryByText('Expandir todos')).toBeNull();
+    });
+
+    it('collapses every item with "Recolher todos"', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD, INCOMPLETE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Expandir todos')).toBeTruthy());
+        fireEvent.press(screen.getByText('Expandir todos'));
+        fireEvent.press(screen.getByText('Recolher todos'));
+
+        expect(screen.queryByText('Corrigir rótulo')).toBeNull();
+        expect(screen.getByText('Expandir todos')).toBeTruthy();
+    });
+
+    it('offers "Recolher todos" only once every item is expanded by hand', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD, INCOMPLETE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Expandir todos')).toBeTruthy());
+        fireEvent.press(screen.getByText('Aveia em Flocos'));
+        expect(screen.getByText('Expandir todos')).toBeTruthy();
+
+        fireEvent.press(screen.getByText('Granola'));
+        expect(screen.getByText('Recolher todos')).toBeTruthy();
+    });
+
+    it('collapses every item again when the screen regains focus', async () => {
+        mockGetFoodItems.mockResolvedValue([SAMPLE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
+        fireEvent.press(screen.getByText('Aveia em Flocos'));
+        expect(screen.getByText('Corrigir rótulo')).toBeTruthy();
+
+        await act(async () => { mockFocusCallback!(); });
+
+        await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
+        expect(screen.queryByText('Corrigir rótulo')).toBeNull();
     });
 });

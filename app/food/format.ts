@@ -30,6 +30,13 @@ export function formatNutrientValue(nutrient: FoodNutrient, value: NutrientValue
     return `${nutrient.label}: ${amount}${unit}${dailyValue}${uncertain}`;
 }
 
+export function hasIncompleteNutrition(item: FoodItem): boolean {
+    return item.nutritionColumns.some((column) => column.basisAmount === null)
+        || item.nutrients.some((nutrient) => nutrient.values.some(
+            (value) => value.certainty !== 'confirmed' || value.amount === null,
+        ));
+}
+
 export function formatMacroLine(item: FoodItem): string {
     const format = (nutrientId: string, aliases: string[], label: string) => {
         const value = getNutrientValue(item, aliases, nutrientId);

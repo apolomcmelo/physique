@@ -389,6 +389,7 @@ test.describe('authenticated user flows', () => {
         await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
         await page.goto('/nutrition');
         await expect(page.getByText('Alimento E2E', { exact: true })).toBeVisible();
+        await page.getByText('Alimento E2E', { exact: true }).click();
         await expect(page.getByText('Energia 123,5 kcal • P 2,5g • C 10g • G 1,5g', { exact: true })).toBeVisible();
         await expect(page.getByText('Porção: 12,5 g', { exact: false })).toBeVisible();
         await expect(page.getByText('Vitamina C: 12 mg (20% VD)', { exact: false })).toBeVisible();
@@ -401,6 +402,7 @@ test.describe('authenticated user flows', () => {
         await page.getByText('Salvar Correções', { exact: true }).click();
         await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
         await page.goBack();
+        await page.getByText('Alimento E2E', { exact: true }).click();
         await expect(page.getByText('Vitamina C: 15 mg (20% VD)', { exact: false })).toBeVisible();
     });
 
@@ -425,6 +427,7 @@ test.describe('authenticated user flows', () => {
 
         await page.goto('/nutrition');
         await expect(page.getByText('Queijo Curado E2E', { exact: true })).toBeVisible();
+        await page.getByText('Queijo Curado E2E', { exact: true }).click();
         await expect(page.getByText('Energia 350 kcal • P 25g • C — • G —', { exact: true })).toBeVisible();
         await expect(page.getByText('Vitamina K2: 45 µg', { exact: false })).toBeVisible();
         await expect(page.getByText('Sal: Desconhecido', { exact: false })).toBeVisible();
@@ -444,6 +447,7 @@ test.describe('authenticated user flows', () => {
 
         await page.goto('/nutrition');
         await expect(page.getByText('Iogurte Probiótico E2E', { exact: true })).toBeVisible();
+        await page.getByText('Iogurte Probiótico E2E', { exact: true }).click();
         await expect(page.getByText('Vitamina K2: 12 µg', { exact: false })).toBeVisible();
     });
 
@@ -515,6 +519,7 @@ test.describe('authenticated user flows', () => {
 
         await page.goto('/nutrition');
         await expect(page.getByText('Sucrilhos E2E', { exact: true })).toBeVisible();
+        await page.getByText('Sucrilhos E2E', { exact: true }).click();
         await expect(page.getByText('Dados: Open Food Facts (ODbL)', { exact: true })).toBeVisible();
 
         // 3. Unknown OFF nutrient is now in the custom catalog, and re-entering the barcode opens the saved item
@@ -586,6 +591,8 @@ test.describe('authenticated user flows', () => {
         await expect(page.getByText('✓ Salvo!', { exact: true })).toBeVisible();
         await page.goto('/nutrition');
 
+        await expect(page.getByLabel('Tabela incompleta')).toBeVisible();
+        await page.getByText('Rótulo incompleto E2E', { exact: true }).click();
         await expect(page.getByText(/Tabela incompleta ou com valores incertos/)).toBeVisible();
         await expect(page.getByText('Energia (kJ): Desconhecido', { exact: false })).toBeVisible();
     });
