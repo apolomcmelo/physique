@@ -216,4 +216,37 @@ describe('NutritionScreen', () => {
         await waitFor(() => expect(screen.getByText('Aveia em Flocos')).toBeTruthy());
         expect(screen.queryByText('Corrigir rótulo')).toBeNull();
     });
+
+    it('opens sorted A→Z with the current order on the button', async () => {
+        mockGetFoodItems.mockResolvedValue([INCOMPLETE_FOOD, SAMPLE_FOOD]);
+
+        render(<NutritionScreen />);
+
+        await waitFor(() => expect(screen.getByText('Nome A→Z')).toBeTruthy());
+        expect(screen.getAllByTestId(/^food-item-header-/).map((header) => header.props.testID)).toEqual([
+            `food-item-header-${SAMPLE_FOOD.id}`,
+            `food-item-header-${INCOMPLETE_FOOD.id}`,
+        ]);
+        expect(screen.getByLabelText('Ordenar por nome, A a Z')).toBeTruthy();
+    });
+
+    it('toggles between A→Z and Z→A', async () => {
+        mockGetFoodItems.mockResolvedValue([INCOMPLETE_FOOD, SAMPLE_FOOD]);
+        const headerIds = () =>
+            screen.getAllByTestId(/^food-item-header-/).map((header) => header.props.testID);
+        const aveia = `food-item-header-${SAMPLE_FOOD.id}`;
+        const granola = `food-item-header-${INCOMPLETE_FOOD.id}`;
+
+        render(<NutritionScreen />);
+        await waitFor(() => expect(screen.getByText('Nome A→Z')).toBeTruthy());
+
+        fireEvent.press(screen.getByText('Nome A→Z'));
+        expect(headerIds()).toEqual([granola, aveia]);
+        expect(screen.getByText('Nome Z→A')).toBeTruthy();
+        expect(screen.getByLabelText('Ordenar por nome, Z a A')).toBeTruthy();
+
+        fireEvent.press(screen.getByText('Nome Z→A'));
+        expect(headerIds()).toEqual([aveia, granola]);
+        expect(screen.getByText('Nome A→Z')).toBeTruthy();
+    });
 });

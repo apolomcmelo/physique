@@ -26,6 +26,7 @@ import {
 } from '../food/copy';
 import { formatMacroLine, formatNutrientValue, hasIncompleteNutrition } from '../food/format';
 import { navigateToFoodScan } from '../food/navigation';
+import { SortDirection, sortFoodsByName } from '../food/sort';
 
 export default function NutritionScreen() {
     const { foodRepo, nutrientCatalogRepo } = useRepositories();
@@ -34,6 +35,8 @@ export default function NutritionScreen() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
+    const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+    const sortedFoods = sortFoodsByName(foods, sortDirection);
 
     const toggleItem = (id: string) => {
         setExpandedIds((current) => {
@@ -116,7 +119,17 @@ export default function NutritionScreen() {
                 <>
                     <View style={styles.listActions}>
                         <TouchableOpacity
-                            style={styles.toggleAllBtn}
+                            style={styles.listActionBtn}
+                            onPress={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}
+                            accessibilityRole="button"
+                            accessibilityLabel={sortDirection === 'asc' ? 'Ordenar por nome, A a Z' : 'Ordenar por nome, Z a A'}
+                        >
+                            <TypographyText variant="label" color={Colors.primary}>
+                                {sortDirection === 'asc' ? 'Nome A→Z' : 'Nome Z→A'}
+                            </TypographyText>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.listActionBtn}
                             onPress={toggleAll}
                             accessibilityRole="button"
                         >
@@ -130,7 +143,7 @@ export default function NutritionScreen() {
                         contentContainerStyle={styles.listContent}
                         showsVerticalScrollIndicator={false}
                     >
-                        {foods.map((item) => (
+                        {sortedFoods.map((item) => (
                             <FoodAccordionItem
                                 key={item.id}
                                 id={item.id}
@@ -239,8 +252,8 @@ const styles = StyleSheet.create({
     },
     hint: { paddingHorizontal: Spacing.md, marginBottom: Spacing.sm },
     errorText: { paddingHorizontal: Spacing.md, marginBottom: Spacing.sm },
-    listActions: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: Spacing.md, marginBottom: Spacing.xs },
-    toggleAllBtn: { paddingVertical: Spacing.xs, paddingHorizontal: Spacing.sm },
+    listActions: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: Spacing.md, marginBottom: Spacing.xs },
+    listActionBtn: { paddingVertical: Spacing.xs, paddingHorizontal: Spacing.sm },
     list: { flex: 1 },
     listContent: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.lg, gap: Spacing.sm },
     macroLine: { marginTop: 2, flexShrink: 1 },
