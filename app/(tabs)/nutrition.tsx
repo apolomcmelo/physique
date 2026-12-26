@@ -60,6 +60,7 @@ export default function NutritionScreen() {
                 setLoading(true);
                 setError(null);
                 setExpandedIds(new Set());
+                setSortDirection('asc');
                 await ensureFoodNutrientsLinked(foodRepo, nutrientCatalogRepo);
                 const data = await foodRepo.getFoodItems();
                 if (active) setFoods(data);
