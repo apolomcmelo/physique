@@ -1,11 +1,16 @@
-import { User, calculateAge } from '../../entities/User';
+import { User } from '../../entities/User';
 import { WeightRecord } from '../../entities/WeightRecord';
 import { WorkoutSession } from '../../entities/WorkoutSession';
 import { Exam } from '../../entities/Exam';
 import { MealConsumption } from '../../entities/MealConsumption';
 import { FoodItem } from '../../entities/FoodItem';
 import { formatFoodNutritionForPrompt } from '../food/FormatFoodNutrition';
-import { CSV_PROMPT_CONTRACT } from '../routine/CsvPromptContract';
+import {
+    buildGoalSection,
+    buildProfileSection,
+    CLOSING_REMINDER,
+    OUTPUT_FORMAT_SECTION,
+} from './PromptSections';
 
 export function generateReviewPrompt(
     user: User,
@@ -15,16 +20,9 @@ export function generateReviewPrompt(
     mealConsumptions: MealConsumption[],
     foodItems: FoodItem[],
 ): string {
-    const calculatedAge = calculateAge(user.dateOfBirth);
-
     const sortedWeight = [...weightHistory].sort(
         (a, b) => b.recordedAt.getTime() - a.recordedAt.getTime(),
     );
-    const latestBy = (pick: (record: WeightRecord) => number | null): WeightRecord | null =>
-        sortedWeight.find((record) => pick(record) !== null) ?? null;
-    const latestWeight = latestBy((record) => record.weightKg);
-    const latestBodyFat = latestBy((record) => record.bodyFatPercentage);
-    const latestProtein = latestBy((record) => record.proteinPercentage);
 
     const weightHistorySummary = sortedWeight
         .map((w) => {
@@ -78,15 +76,9 @@ export function generateReviewPrompt(
 
     return `You are a professional nutritionist and personal trainer reviewing the current plan for the following user. Analyze their progress and suggest improvements.
 
-## User Profile
-- Name: ${user.name}
-- Age: ${calculatedAge} years
-- Height: ${user.height} cm
-- Current Weight: ${latestWeight?.weightKg ?? 'Unknown'} kg
-- Goal Weight: ${user.goalWeight} kg
-- Body Fat Percentage: ${latestBodyFat?.bodyFatPercentage ?? 'Unknown'}%
-- Protein Percentage: ${latestProtein?.proteinPercentage ?? 'Unknown'}%
-- Objective: ${user.objective}
+${buildGoalSection(user)}
+
+${buildProfileSection(user, weightHistory)}
 
 ## Weight History
 ${weightHistorySummary || 'No weight records available.'}
@@ -103,29 +95,14 @@ ${examsSummary}
 ## Food Items (Nutritional Data)
 ${foodSummary || 'No food items registered.'}
 
-## Instructions
-Based on the user's progress and current plan:
-1. Evaluate the effectiveness of the current nutrition and workout plan.
+## Task
+Based on the user's progress toward the goal and the current plan:
+1. Evaluate the effectiveness of the current nutrition and workout plan against the full objective, not only the weight trend.
 2. Identify areas of improvement.
-3. Provide an updated 7-day combined meal and workout plan as a single CSV formatted with columns:
-   dia;horário;atividade/refeição;o que fazer/o que comer;foco/motivo
+3. Provide an updated 7-day combined meal and workout plan, in the format described under Output Format.
+4. Highlight key observations, adjustments made, and recommendations for the user's progress.
 
-   **CSV formatting rules (strictly follow these):**
-   - "dia": Portuguese weekday name (e.g. "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo").
-   - "horário": start time only in HH:MM format (e.g. "07:30"). Do NOT use ranges (e.g. "07:30-08:30").
-   - "atividade/refeição": for workout sessions use ONLY one of the exact values: "Calistenia", "HIT", or "Musculação". For meals use descriptive names (e.g. "Café da Manhã", "Almoço", "Lanche da Tarde", "Jantar", "Ceia").
-   - "o que fazer/o que comer":
-     - For meals: describe foods, ingredients, and portion sizes (e.g. "2 fatias de pão integral + 3 ovos mexidos + 1 banana").
-     - For workouts: list exercises separated by "+". Follow the prescription syntax:
-       * Rep-based: "<sets>x <reps> <Nome do Exercício>" (e.g. "4x 10-12 Flexão declinada", "3x 10 Supino reto").
-       * Time-based: "<sets>x <duração>s ou min <Nome>" (e.g. "4x 45s Wall sit", "3x 1:20min Prancha").
-       * Weight / load: include in parentheses with kg (e.g. "(7kg)", "(4.5kg)").
-       * Rest intervals: include rest between series and rest before next exercise (e.g. "(descanso: 15s / 30s transição)", "(rest: 15s, 30s proximo)", or trailing "+ 15s rest").
-       * Shared sets prefix: "3 séries: 45s prancha + 35s wall sit (4.5kg) + 26 shoulder taps".
-       * Alternatives: separate with "/" (e.g. "3x 12-15 Bicep curl (4kg) / KB halo (7.5kg)").
-        * HIT/video: 1x 25min Treino HIT (one exercise, one timed set; no invented reps/load).
-   - "foco/motivo": for workouts, the muscle group / workout focus (e.g. "Peitoral e Tríceps", "Core & Estabilidade"). For meals, the biological/nutritional objective (e.g. "Aporte proteico e fibras", "Recuperação pós-treino").
+${OUTPUT_FORMAT_SECTION}
 
-${CSV_PROMPT_CONTRACT}
-4. Highlight key observations, adjustments made, and recommendations for the user's progress toward their goal of ${user.goalWeight}kg.`;
+${CLOSING_REMINDER}`;
 }

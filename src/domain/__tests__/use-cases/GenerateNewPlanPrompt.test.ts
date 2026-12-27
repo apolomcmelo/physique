@@ -54,12 +54,25 @@ describe('generateNewPlanPrompt', () => {
         const disabled = { ...enabled, id: 'disabled', name: 'Alimento desabilitado', availableForPlanning: false };
         const prompt = generateNewPlanPrompt(mockUser, [], [], [enabled, disabled]);
 
-        expect(prompt).toContain('Vitamina C: 12 mg, 20% daily value per Porção (30 g)');
-        expect(prompt).toContain('40 mg, calculated per 100 g');
-        expect(prompt).toContain('3 mg, OCR uncertain per Porção (30 g)');
-        expect(prompt).toContain('10 mg, OCR uncertain, calculated per 100 g');
+        expect(prompt).toContain('Vitamina C: 12 mg (20% DV) per 30 g');
+        expect(prompt).toContain('40 mg per 100 g');
+        expect(prompt).toContain('3 mg (uncertain) per 30 g');
+        expect(prompt).toContain('10 mg (uncertain) per 100 g');
         expect(prompt).toContain('Ingredients: Aveia e vitamina C');
         expect(prompt).not.toContain('Alimento desabilitado');
+    });
+
+    it('states the full objective in a Goal section and treats goal weight as one reference metric', () => {
+        const goalSection = result.split('## Goal')[1]?.split('\n## ')[0] ?? '';
+        expect(goalSection).toContain(mockUser.objective);
+        expect(goalSection).toContain(`${mockUser.goalWeight} kg`);
+        expect(goalSection).toMatch(/body composition/i);
+        expect(result.indexOf('## Goal')).toBeLessThan(result.indexOf('## User Profile'));
+    });
+
+    it('does not reduce the closing goal to the target weight', () => {
+        expect(result).not.toContain(`goal of reaching ${mockUser.goalWeight}kg`);
+        expect(result.trimEnd().split('\n').pop()).toMatch(/objective/i);
     });
 
     it('contains CSV header structure and workout rules with rest intervals', () => {

@@ -117,8 +117,21 @@ describe('generateReviewPrompt', () => {
         const disabled = { ...food, id: 'disabled', name: 'Not available', availableForPlanning: false };
         const prompt = generateReviewPrompt(mockUser, [], [], [], [], [food, disabled]);
 
-        expect(prompt).toContain('Sódio: 0 mg, 0% daily value per Por 100 ml (100 ml)');
+        expect(prompt).toContain('Sódio: 0 mg (0% DV) per 100 ml');
         expect(prompt).not.toContain('Not available');
+    });
+
+    it('states the full objective in a Goal section and treats goal weight as one reference metric', () => {
+        const goalSection = result.split('## Goal')[1]?.split('\n## ')[0] ?? '';
+        expect(goalSection).toContain(mockUser.objective);
+        expect(goalSection).toContain(`${mockUser.goalWeight} kg`);
+        expect(goalSection).toMatch(/body composition/i);
+        expect(result.indexOf('## Goal')).toBeLessThan(result.indexOf('## User Profile'));
+    });
+
+    it('does not reduce the closing goal to the target weight', () => {
+        expect(result).not.toContain(`goal of reaching ${mockUser.goalWeight}kg`);
+        expect(result.trimEnd().split('\n').pop()).toMatch(/objective/i);
     });
 
     it('contains CSV header structure and workout rules with rest intervals', () => {
