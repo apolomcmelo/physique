@@ -23,6 +23,8 @@ import { startWorkoutSession } from '../../src/domain/use-cases/workout/StartWor
 import { nextRest } from '../../src/domain/use-cases/workout/WorkoutRest';
 import { savePartialWorkoutSession } from '../../src/domain/use-cases/workout/SavePartialWorkoutSession';
 import { resumedTimedSet } from '../../src/domain/use-cases/workout/WorkoutTimerState';
+import { loadWorkoutForSession } from '../../src/domain/use-cases/workout/LoadWorkoutForSession';
+import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import { Button } from '../../src/ui/components/Button';
 import { Typography as TypographyText } from '../../src/ui/components/Typography';
 import { WorkoutTimer } from '../../src/ui/components/WorkoutTimer';
@@ -105,7 +107,11 @@ export default function ActiveWorkoutScreen() {
     async function initWorkout(workoutId: string) {
         try {
             setLoading(true);
-            const w = await workoutRepo.getWorkoutById(workoutId);
+            const routine = await createRoutineRepository().getState().catch((cause: unknown) => {
+                console.warn('[workout] routine load failed', { workoutId, error: cause });
+                return { active: null, pending: null };
+            });
+            const w = await loadWorkoutForSession(workoutRepo, routine, workoutId);
             if (!w) {
                 setError('Treino não encontrado');
                 return;

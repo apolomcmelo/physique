@@ -8,6 +8,9 @@ const mockGetWorkout = jest.fn();
 const mockTimerComplete = jest.fn();
 const mockGetSessions = jest.fn<Promise<unknown[]>, []>(async () => []);
 const mockDeleteSession = jest.fn(async () => {});
+const mockSaveWorkout = jest.fn(async () => {});
+const mockGetRoutineState = jest.fn<Promise<unknown>, []>();
+jest.mock('../../src/adapters/createRoutineRepository', () => ({ createRoutineRepository: () => ({ getState: mockGetRoutineState }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('expo-router', () => ({
@@ -15,7 +18,7 @@ jest.mock('expo-router', () => ({
     useLocalSearchParams: () => ({ id: 'workout-1' }),
 }));
 jest.mock('../../src/ui/hooks/useSupabase', () => ({ useRepositories: () => ({ workoutRepo: {
-    getWorkoutById: mockGetWorkout, saveWorkoutSession: mockSaveSession,
+    getWorkoutById: mockGetWorkout, saveWorkout: mockSaveWorkout, saveWorkoutSession: mockSaveSession,
     getWorkoutSessions: mockGetSessions, deleteWorkoutSession: mockDeleteSession,
 } }) }));
 jest.mock('../../src/ui/components/WorkoutTimer', () => ({ WorkoutTimer: ({ onComplete }: { onComplete: () => void }) => { mockTimerComplete.mockImplementation(onComplete); return null; } }));
@@ -27,7 +30,7 @@ const workout = { id: 'workout-1', name: 'Supino', type: 'Weightlifting', schedu
         weightKg: 20, durationSeconds: null, notes: null, orderIndex: 0 }],
 };
 
-beforeEach(() => { jest.clearAllMocks(); mockGetWorkout.mockResolvedValue(workout); mockGetSessions.mockResolvedValue([]); mockSaveSession.mockResolvedValue(undefined); });
+beforeEach(() => { jest.clearAllMocks(); mockGetWorkout.mockResolvedValue(workout); mockGetSessions.mockResolvedValue([]); mockSaveSession.mockResolvedValue(undefined); mockGetRoutineState.mockResolvedValue({ active: null, pending: null }); });
 
 it('records the one-set workout before showing Finish and never starts final rest', async () => {
     const screen = render(<ActiveWorkoutScreen />);
@@ -438,4 +441,26 @@ describe('cockpit layout', () => {
         fireEvent.press(screen.getByText('Retomar'));
         expect(screen.queryByText('Descartar')).toBeNull();
     });
+});
+
+it('starts a workout that only exists in the routine, listing it before recording the session', async () => {
+    mockGetWorkout.mockResolvedValue(null);
+    mockGetRoutineState.mockResolvedValue({ active: { workouts: [workout] }, pending: null });
+
+    const screen = render(<ActiveWorkoutScreen />);
+
+    await waitFor(() => screen.getByText(/^Concluir Série/));
+    expect(mockSaveWorkout).toHaveBeenCalledWith(workout);
+    expect(mockSaveWorkout.mock.invocationCallOrder[0]).toBeLessThan(mockSaveSession.mock.invocationCallOrder[0]);
+});
+
+it('still starts a listed workout when the routine cannot be loaded', async () => {
+    const logWarning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockGetRoutineState.mockRejectedValue(new Error('network'));
+
+    const screen = render(<ActiveWorkoutScreen />);
+
+    await waitFor(() => screen.getByText(/^Concluir Série/));
+    expect(logWarning).toHaveBeenCalled();
+    logWarning.mockRestore();
 });
