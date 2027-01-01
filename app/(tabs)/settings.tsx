@@ -22,6 +22,8 @@ import { parseWeightDateTimeInput } from '../../src/domain/use-cases/weight/Weig
 import { parseLocalizedDecimal } from '../../src/domain/value-objects/LocalizedDecimal';
 import { generateNewPlanPrompt } from '../../src/domain/use-cases/prompt/GenerateNewPlanPrompt';
 import { generateReviewPrompt } from '../../src/domain/use-cases/prompt/GenerateReviewPrompt';
+import { currentPlan, withWorkoutNames } from '../../src/domain/use-cases/prompt/CurrentPlanSummary';
+import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import {
     formatDateOfBirthDisplay,
     formatDateOfBirthInput,
@@ -40,7 +42,7 @@ import { useRepositories } from '../../src/ui/hooks/useSupabase';
 import { Colors, Radius, Spacing, Typography } from '../../src/ui/theme';
 
 export default function SettingsScreen() {
-    const { userRepo, examRepo, weightRepo, weightGoalRepo, workoutRepo, mealConsumptionRepo, foodRepo } = useRepositories();
+    const { userRepo, examRepo, weightRepo, weightGoalRepo, workoutRepo, mealRepo, mealConsumptionRepo, foodRepo } = useRepositories();
     const { session, signOut } = useAuth();
 
     const [user, setUser] = useState<User | null>(null);
@@ -294,14 +296,21 @@ export default function SettingsScreen() {
     async function handleGenerateReviewPrompt() {
         if (!user) return;
         try {
-            const [weightHistory, sessions, examsList, mealEntries, foodItems] = await Promise.all([
+            const [weightHistory, sessions, examsList, mealEntries, foodItems, routineState, workouts, plannedMeals] = await Promise.all([
                 weightRepo.getWeightHistory(),
                 workoutRepo.getWorkoutSessions(),
                 examRepo.getExams(),
                 mealConsumptionRepo.getMealConsumptions(),
                 foodRepo.getFoodItems(),
+                createRoutineRepository().getState(),
+                workoutRepo.getWorkouts(),
+                mealRepo.getMealPlanEntries(),
             ]);
-            const text = generateReviewPrompt(user, weightHistory, sessions, examsList, mealEntries, foodItems);
+            const now = new Date();
+            const text = generateReviewPrompt(
+                user, weightHistory, withWorkoutNames(sessions, workouts), examsList, mealEntries, foodItems,
+                currentPlan(routineState, workouts, plannedMeals, now), now,
+            );
             setPromptText(text);
             setPromptVisible(true);
         } catch {

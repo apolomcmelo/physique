@@ -26,8 +26,7 @@ import { readRoutineCsv } from '../../src/domain/use-cases/routine/ReadRoutineCs
 import { validateRoutineCsv, RoutinePreview } from '../../src/domain/use-cases/routine/ValidateRoutineCsv';
 import { proposeRoutine, RoutineProposal, RoutineState, visibleRoutine } from '../../src/domain/use-cases/routine/RoutineVersions';
 import { getDeviceTimezone } from '../../src/domain/value-objects/Timezone';
-import { LocalRoutineRepository } from '../../src/adapters/local/LocalRoutineRepository';
-import { SupabaseRoutineRepository } from '../../src/adapters/supabase/SupabaseRoutineRepository';
+import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import { Input } from '../../src/ui/components/Input';
 import { formatMealDateInput, formatMealTimeInput, parseMealDateTime } from '../../src/domain/use-cases/meal/MealConsumptionInput';
 
@@ -150,7 +149,7 @@ export default function PlanScreen() {
     const [savingMeal, setSavingMeal] = useState(false);
     const consumptionsRef = useRef<MealConsumption[]>([]);
     const pendingMealKeys = useRef(new Set<string>());
-    const routineRepo = process.env.EXPO_PUBLIC_USE_LOCAL_DB === 'true' ? new LocalRoutineRepository() : new SupabaseRoutineRepository();
+    const routineRepo = createRoutineRepository();
 
     useEffect(() => {
         loadEntries();

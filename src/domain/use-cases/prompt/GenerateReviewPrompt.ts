@@ -11,6 +11,12 @@ import {
     CLOSING_REMINDER,
     OUTPUT_FORMAT_SECTION,
 } from './PromptSections';
+import {
+    buildCurrentNutritionPlanSection,
+    buildCurrentWorkoutPlanSection,
+    buildRecentSessionsSection,
+    CurrentPlan,
+} from './CurrentPlanSummary';
 
 export function generateReviewPrompt(
     user: User,
@@ -19,6 +25,8 @@ export function generateReviewPrompt(
     exams: Exam[],
     mealConsumptions: MealConsumption[],
     foodItems: FoodItem[],
+    currentPlan: CurrentPlan = { workouts: [], meals: [] },
+    now: Date = new Date(),
 ): string {
     const sortedWeight = [...weightHistory].sort(
         (a, b) => b.recordedAt.getTime() - a.recordedAt.getTime(),
@@ -34,26 +42,6 @@ export function generateReviewPrompt(
             return `- ${w.recordedAt.toISOString().split('T')[0]}: ${readings.join(', ')}`;
         })
         .join('\n');
-
-    const last7Sessions = [...workoutSessions]
-        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
-        .slice(0, 7);
-
-    const sessionsSummary = last7Sessions.length > 0
-        ? last7Sessions
-            .map((s) => {
-                const duration =
-                    s.finishedAt
-                        ? Math.round((s.finishedAt.getTime() - s.startedAt.getTime()) / 60000)
-                        : null;
-                return (
-                    `- ${s.startedAt.toISOString().split('T')[0]}: Workout ID ${s.workoutId}, ` +
-                    `${s.sets.length} sets completed` +
-                    (duration != null ? `, ${duration} min` : '')
-                );
-            })
-            .join('\n')
-        : 'No workout sessions recorded.';
 
     const mealConsumptionSummary = mealConsumptions.length > 0
         ? [...mealConsumptions]
@@ -83,8 +71,11 @@ ${buildProfileSection(user, weightHistory)}
 ## Weight History
 ${weightHistorySummary || 'No weight records available.'}
 
-## Workout History (Last 7 Sessions)
-${sessionsSummary}
+${buildCurrentWorkoutPlanSection(currentPlan.workouts, workoutSessions)}
+
+${buildRecentSessionsSection(workoutSessions, now)}
+
+${buildCurrentNutritionPlanSection(currentPlan.meals)}
 
 ## Actual Meal Consumption
 ${mealConsumptionSummary}
@@ -101,6 +92,8 @@ Based on the user's progress toward the goal and the current plan:
 2. Identify areas of improvement.
 3. Provide an updated 7-day combined meal and workout plan, in the format described under Output Format.
 4. Highlight key observations, adjustments made, and recommendations for the user's progress.
+
+Use the latest loads and durations as the user's current working level when prescribing progression. Compare the planned nutrition with the actual consumption to judge adherence.
 
 ${OUTPUT_FORMAT_SECTION}
 

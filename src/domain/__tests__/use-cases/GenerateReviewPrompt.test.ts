@@ -1,5 +1,5 @@
 import { generateReviewPrompt } from '../../use-cases/prompt/GenerateReviewPrompt';
-import { mockUser, mockWeightRecord } from '../setup';
+import { mockUser, mockWeightRecord, mockWorkout } from '../setup';
 import { WorkoutSession } from '../../entities/WorkoutSession';
 import { MealConsumption } from '../../entities/MealConsumption';
 import { createFoodItem } from '../../entities/FoodItem';
@@ -74,12 +74,25 @@ describe('generateReviewPrompt', () => {
         expect(prompt).toContain('Weight History\n- 2026-10-25: 17.5% body fat');
     });
 
-    it('contains workout session count', () => {
-        // The summary includes "${s.sets.length} sets completed"
-        expect(result).toContain(`${mockWorkoutSession.sets.length} sets completed`);
+    const currentPlan = {
+        workouts: [{
+            day: 'Segunda-feira', time: '07:00', activity: 'Musculação', focus: 'Peitoral', prescription: '3x 10 Bench Press (55kg)',
+            workout: { ...mockWorkout, exercises: [{ ...mockWorkout.exercises[0], weightKg: 55 }] },
+        }],
+        meals: [{ day: 'Segunda-feira', time: '06:30', meal: 'Café da Manhã', description: '3 ovos mexidos', objective: 'Proteína' }],
+    };
+
+    it('shows the current plan with the latest loads and recent sessions, never ids', () => {
+        const prompt = generateReviewPrompt(mockUser, [], [mockWorkoutSession], [], [], [], currentPlan, new Date(2024, 0, 2));
+
+        expect(prompt).toContain('latest (2024-01-01): 3 sets: 10, 10, 8 reps @ 60kg');
+        expect(prompt).toContain('- 2024-01-01: complete — 60 min');
+        expect(prompt).not.toContain('Workout ID');
+        expect(prompt).not.toMatch(/workout-1|session-1|exercise-1/);
+        expect(prompt).not.toContain('## Workout History');
     });
 
-    it('includes actual consumed and skipped meals rather than scheduled meal-plan rows', () => {
+    it('keeps actual consumed and skipped meals apart from the planned nutrition', () => {
         const consumed: MealConsumption = {
             id: 'meal-1', userId: 'user-1', plannedMealId: 'plan-1',
             activity: 'Almoço', description: 'Arroz e feijão', notes: 'Porção menor',
@@ -89,11 +102,14 @@ describe('generateReviewPrompt', () => {
             ...consumed, id: 'meal-2', activity: 'Lanche', description: 'Sem fome',
             notes: null, status: 'skipped', recordedAt: new Date('2026-10-25T15:00:00.000Z'),
         };
-        const prompt = generateReviewPrompt(mockUser, [], [], [], [consumed, skipped], []);
+        const prompt = generateReviewPrompt(mockUser, [], [], [], [consumed, skipped], [], currentPlan);
         expect(prompt).toContain('Actual Meal Consumption');
         expect(prompt).toContain('Consumed | Almoço: Arroz e feijão (notes: Porção menor)');
         expect(prompt).toContain('Skipped | Lanche: Sem fome');
-        expect(prompt).not.toContain('Current Meal Plan');
+        const eaten = prompt.split('## Actual Meal Consumption')[1].split('\n## ')[0];
+        expect(eaten).not.toContain('3 ovos mexidos');
+        expect(prompt).toContain('## Current Nutrition Plan (planned schedule)');
+        expect(prompt).toContain('- 06:30 Café da Manhã: 3 ovos mexidos (Proteína)');
     });
 
     it('includes the complete nutrition table only for foods enabled for planning', () => {
