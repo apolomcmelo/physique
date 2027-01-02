@@ -35,8 +35,8 @@ interface WorkoutCardProps {
     isToday: boolean;
     onOpen: () => void;
     onStart: () => void;
-    onEdit: () => void;
-    onDelete: () => void;
+    onEdit?: () => void;
+    onDelete?: () => void;
 }
 
 const Metric = ({ label, value, accent }: { label: string; value: string; accent?: string }) => (
@@ -129,20 +129,24 @@ export const WorkoutCard = ({ workout, isToday, onOpen, onStart, onEdit, onDelet
                         Iniciar Treino
                     </Typography>
                 </Pressable>
-                <IconButton
-                    icon="pencil-outline"
-                    onPress={onEdit}
-                    size="medium"
-                    color={Colors.textSecondary}
-                    accessibilityLabel={`Editar ${workout.name}`}
-                />
-                <IconButton
-                    icon="trash-outline"
-                    onPress={onDelete}
-                    size="medium"
-                    color={Colors.error}
-                    accessibilityLabel={`Excluir ${workout.name}`}
-                />
+                {onEdit && (
+                    <IconButton
+                        icon="pencil-outline"
+                        onPress={onEdit}
+                        size="medium"
+                        color={Colors.textSecondary}
+                        accessibilityLabel={`Editar ${workout.name}`}
+                    />
+                )}
+                {onDelete && (
+                    <IconButton
+                        icon="trash-outline"
+                        onPress={onDelete}
+                        size="medium"
+                        color={Colors.error}
+                        accessibilityLabel={`Excluir ${workout.name}`}
+                    />
+                )}
             </View>
         </Card>
     );

@@ -6,12 +6,19 @@ const mockPush = jest.fn();
 const mockGetWorkouts = jest.fn();
 const mockDeleteWorkout = jest.fn();
 const mockConfirm = jest.fn();
+const mockGetRoutineState = jest.fn();
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
     __esModule: true,
     default: jest.fn(() => ({ width: 390, height: 844, scale: 1, fontScale: 1 })),
 }));
-jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('expo-router', () => ({
+    router: { push: (...args: unknown[]) => mockPush(...args) },
+    useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
+}));
+jest.mock('../../src/adapters/createRoutineRepository', () => ({
+    createRoutineRepository: () => ({ getState: mockGetRoutineState }),
+}));
 jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('../../src/ui/utils/dialogs', () => ({ confirmAsync: (...args: unknown[]) => mockConfirm(...args) }));
@@ -65,6 +72,7 @@ beforeEach(() => {
     setWidth(390);
     mockGetWorkouts.mockResolvedValue([today, tuesday, loose]);
     mockConfirm.mockResolvedValue(true);
+    mockGetRoutineState.mockResolvedValue({ active: null, pending: null });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -213,5 +221,44 @@ describe('Workout page responsive grid', () => {
         setWidth(1400);
         await renderScreen();
         expect(String(itemWidth())).toMatch(/^33\.3/);
+    });
+});
+
+describe('Workouts from the imported routine', () => {
+    const routine = {
+        active: {
+            id: 'v1', startsAt: new Date(2026, 8, 21, 8, 0), timezone: 'UTC', anchorDay: 'Segunda-feira', anchorTime: '08:00',
+            meals: [], workouts: [make('v1-w', 'Peito e costas', 'Weightlifting', null, [exercise('Flexão')])],
+            rows: [{ line: 2, day: 'Segunda-feira', time: '18:30', activity: 'Musculação', description: 'd', focus: 'f' }],
+        },
+        pending: null,
+    };
+
+    beforeEach(() => mockGetRoutineState.mockResolvedValue(routine));
+
+    it('lists them on their weekday next to the saved workouts', async () => {
+        await renderScreen();
+        expect(within(card('v1-w')).getByText('Segunda')).toBeTruthy();
+        expect(screen.getByText('4 rotinas')).toBeTruthy();
+    });
+
+    it('offers no edit or delete for them, since the plan owns their content', async () => {
+        await renderScreen();
+        expect(screen.queryByLabelText('Editar Peito e costas')).toBeNull();
+        expect(screen.queryByLabelText('Excluir Peito e costas')).toBeNull();
+        expect(screen.getByLabelText('Excluir Hipertrofia A')).toBeTruthy();
+    });
+
+    it('shows a workout once when it was also copied to the saved list by starting it', async () => {
+        mockGetWorkouts.mockResolvedValue([make('v1-w', 'Peito e costas', 'Weightlifting', null, [])]);
+        await renderScreen();
+        expect(screen.getByText('1 rotina')).toBeTruthy();
+    });
+
+    it('still lists saved workouts when the routine cannot be loaded', async () => {
+        mockGetRoutineState.mockRejectedValue(new Error('offline'));
+        await renderScreen();
+        expect(hasCard('w-today')).toBe(true);
+        expect(screen.getByText('Erro ao carregar o plano importado')).toBeTruthy();
     });
 });

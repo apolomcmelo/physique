@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
     Pressable,
@@ -12,6 +12,8 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Workout, WorkoutType, createExercise, createWorkout } from '../../src/domain/entities/Workout';
+import { listRoutineWorkouts } from '../../src/domain/use-cases/routine/ListRoutineWorkouts';
+import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Typography as TypographyText } from '../../src/ui/components/Typography';
 import { WorkoutDetailModal } from '../../src/ui/components/WorkoutDetailModal';
@@ -85,6 +87,7 @@ export default function WorkoutScreen() {
     const wide = isWideLayout(width);
     const columns = gridColumns(width);
     const [workouts, setWorkouts] = useState<Workout[]>([]);
+    const [routineIds, setRoutineIds] = useState(new Set<string>());
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [showForm, setShowForm] = useState(false);
@@ -96,15 +99,23 @@ export default function WorkoutScreen() {
     const [search, setSearch] = useState('');
     const [saving, setSaving] = useState(false);
 
-    useEffect(() => {
+    useFocusEffect(useCallback(() => {
         loadWorkouts();
-    }, []);
+    }, []));
 
     async function loadWorkouts() {
         try {
-            setLoading(true);
-            const data = await workoutRepo.getWorkouts();
-            setWorkouts(sortWorkoutsByScheduledAt(data));
+            setError(null);
+            const saved = await workoutRepo.getWorkouts();
+            const routine = await createRoutineRepository().getState().catch((cause: unknown) => {
+                console.warn('[workout.list] routine load failed', { error: cause });
+                setError('Erro ao carregar o plano importado');
+                return { active: null, pending: null };
+            });
+            const planned = listRoutineWorkouts(routine, saved, new Date());
+            const ids = new Set(planned.map((workout) => workout.id));
+            setRoutineIds(ids);
+            setWorkouts(sortWorkoutsByScheduledAt([...planned, ...saved.filter((workout) => !ids.has(workout.id))]));
         } catch (cause: unknown) {
             console.error('[workout.list] load failed', { error: cause });
             setError('Erro ao carregar treinos');
@@ -347,8 +358,8 @@ export default function WorkoutScreen() {
                                         isToday={isToday(workout)}
                                         onOpen={() => setSelectedWorkout(workout)}
                                         onStart={() => router.push(`/workout/active?id=${workout.id}`)}
-                                        onEdit={() => openEditForm(workout)}
-                                        onDelete={() => handleDelete(workout)}
+                                        onEdit={routineIds.has(workout.id) ? undefined : () => openEditForm(workout)}
+                                        onDelete={routineIds.has(workout.id) ? undefined : () => handleDelete(workout)}
                                     />
                                 </View>
                             ))}
@@ -363,7 +374,7 @@ export default function WorkoutScreen() {
                 visible={selectedWorkout !== null}
                 workout={selectedWorkout}
                 onClose={() => setSelectedWorkout(null)}
-                onEdit={openEditForm}
+                onEdit={selectedWorkout && routineIds.has(selectedWorkout.id) ? undefined : openEditForm}
                 onStart={(workout) => {
                     setSelectedWorkout(null);
                     router.push(`/workout/active?id=${workout.id}`);
