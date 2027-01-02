@@ -32,3 +32,20 @@ export function listRoutineWorkouts(state: RoutineState, saved: Workout[], now: 
         };
     });
 }
+
+/** The routine's workouts followed by the saved ones it does not already cover. */
+export function withSavedWorkouts(planned: Workout[], saved: Workout[]): Workout[] {
+    const ids = new Set(planned.map((workout) => workout.id));
+    return [...planned, ...saved.filter((workout) => !ids.has(workout.id))];
+}
+
+/** Like the full list, but a routine workout that is over for this week moves to the next one. */
+export function listUpcomingWorkouts(state: RoutineState, saved: Workout[], now: Date): Workout[] {
+    const overBefore = now.getTime() - 60 * 60 * 1000;
+    const planned = listRoutineWorkouts(state, saved, now).map((workout) => {
+        const scheduledAt = new Date(workout.scheduledAt!);
+        if (scheduledAt.getTime() < overBefore) scheduledAt.setDate(scheduledAt.getDate() + 7);
+        return { ...workout, scheduledAt };
+    });
+    return withSavedWorkouts(planned, saved);
+}

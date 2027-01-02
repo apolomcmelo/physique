@@ -8,7 +8,7 @@ function sortBySchedule(workouts: Workout[]): Workout[] {
 }
 
 export async function getNextWorkout(
-    repo: IWorkoutRepository,
+    repo: Pick<IWorkoutRepository, 'getWorkouts'>,
     now: Date,
 ): Promise<Workout | null> {
     const workouts = sortBySchedule(await repo.getWorkouts());
@@ -25,7 +25,7 @@ export async function getNextWorkout(
 
 /** Returns the next strictly future scheduled workout for dashboard fallback text. */
 export async function getNextScheduledWorkout(
-    repo: IWorkoutRepository,
+    repo: Pick<IWorkoutRepository, 'getWorkouts'>,
     now: Date,
 ): Promise<Workout | null> {
     const workouts = sortBySchedule(await repo.getWorkouts());

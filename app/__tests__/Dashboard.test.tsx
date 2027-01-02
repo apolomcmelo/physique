@@ -7,6 +7,7 @@ const mockGetWeightHistory = jest.fn();
 const mockGetWeightGoals = jest.fn();
 const mockGetWorkouts = jest.fn();
 const mockGetMealPlanEntries = jest.fn();
+const mockGetRoutineState = jest.fn();
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
     __esModule: true,
@@ -20,6 +21,9 @@ jest.mock('expo-router', () => {
     };
 });
 jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null }));
+jest.mock('../../src/adapters/createRoutineRepository', () => ({
+    createRoutineRepository: () => ({ getState: mockGetRoutineState }),
+}));
 jest.mock('../../src/adapters/local/LocalStorage', () => ({ getItem: jest.fn(async () => null) }));
 jest.mock('../../src/ui/components/WorkoutDetailModal', () => {
     const { Text } = jest.requireActual('react-native');
@@ -77,6 +81,7 @@ beforeEach(() => {
     mockGetWeightGoals.mockResolvedValue([goal]);
     mockGetWorkouts.mockResolvedValue([workout]);
     mockGetMealPlanEntries.mockResolvedValue([dinner]);
+    mockGetRoutineState.mockResolvedValue({ active: null, pending: null });
 });
 
 afterEach(() => {
@@ -216,5 +221,55 @@ describe('Dashboard', () => {
 
         expect(StyleSheet.flatten(screen.getByTestId('dashboard-metrics-row').props.style).flexDirection).toBe('column');
         expect(StyleSheet.flatten(screen.getByTestId('dashboard-agenda-row').props.style).flexDirection).toBe('column');
+    });
+});
+
+describe('Dashboard with an imported routine', () => {
+    const planned = { ...workout, id: 'v1-w', name: 'Peito e costas', scheduledAt: null };
+    const meal = (id: string, mealDay: string, time: string, activity: string) => ({ ...dinner, id, day: mealDay, time, activity });
+    const routine = (workoutTime: string) => ({
+        active: {
+            id: 'v1', startsAt: new Date(2026, 8, 21, 8, 0), timezone: 'UTC', anchorDay: 'Segunda-feira', anchorTime: '08:00',
+            workouts: [planned],
+            meals: [meal('m-sat', 'Sábado', '18:00', 'Almoço de sábado'), meal('m-fri', 'Sexta-feira', '20:00', 'Ceia')],
+            rows: [{ line: 2, day: 'Sexta-feira', time: workoutTime, activity: 'Musculação', description: 'd', focus: 'f' }],
+        },
+        pending: null,
+    });
+
+    beforeEach(() => {
+        mockGetWorkouts.mockResolvedValue([]);
+        mockGetMealPlanEntries.mockResolvedValue([]);
+        mockGetRoutineState.mockResolvedValue(routine('18:00'));
+    });
+
+    it('shows the routine workout coming up next', async () => {
+        await renderDashboard();
+
+        expect(screen.getByText('Peito e costas')).toBeTruthy();
+        expect(screen.getByText('Hoje • 18:00')).toBeTruthy();
+    });
+
+    it("shows today's next routine meal, not another weekday's", async () => {
+        await renderDashboard();
+
+        expect(screen.getByText('Ceia')).toBeTruthy();
+        expect(screen.queryByText('Almoço de sábado')).toBeNull();
+    });
+
+    it("points to next week once today's routine workout is over", async () => {
+        mockGetRoutineState.mockResolvedValue(routine('08:00'));
+        await renderDashboard();
+
+        expect(screen.getByText('Próximo: Peito e costas em 02/10/2026 às 08:00')).toBeTruthy();
+    });
+
+    it('still shows saved data when the routine cannot be loaded', async () => {
+        mockGetRoutineState.mockRejectedValue(new Error('offline'));
+        mockGetWorkouts.mockResolvedValue([workout]);
+        await renderDashboard();
+
+        expect(screen.getByText('Treino A')).toBeTruthy();
+        expect(screen.getByText('Erro ao carregar o plano importado')).toBeTruthy();
     });
 });

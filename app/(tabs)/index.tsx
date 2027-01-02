@@ -13,7 +13,9 @@ import { WeightRecord } from '../../src/domain/entities/WeightRecord';
 import { calculateWeightGoalProgress, selectWeightBaseline, selectWeightGoal, WeightGoal } from '../../src/domain/entities/WeightGoal';
 import { Workout } from '../../src/domain/entities/Workout';
 import { getItem } from '../../src/adapters/local/LocalStorage';
-import { getNextMeal } from '../../src/domain/use-cases/meal/GetNextMeal';
+import { getNextPlannedMeal } from '../../src/domain/use-cases/meal/GetNextMeal';
+import { listUpcomingWorkouts } from '../../src/domain/use-cases/routine/ListRoutineWorkouts';
+import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import { getNextScheduledWorkout, getNextWorkout } from '../../src/domain/use-cases/workout/GetNextWorkout';
 import { CompositionCard } from '../../src/ui/components/dashboard/CompositionCard';
 import { NextMealCard } from '../../src/ui/components/dashboard/NextMealCard';
@@ -57,6 +59,7 @@ export default function DashboardScreen() {
         async function load() {
             try {
                 setLoading(true);
+                setError(null);
                 const [weights, goals, meals] = await Promise.all([
                     weightRepo.getWeightHistory(),
                     weightGoalRepo.getWeightGoals(),
@@ -67,10 +70,17 @@ export default function DashboardScreen() {
 
                 const loadedAt = new Date();
                 setNow(loadedAt);
-                const nw = await getNextWorkout(workoutRepo, loadedAt);
+                const routine = await createRoutineRepository().getState().catch((cause: unknown) => {
+                    console.warn('[dashboard] routine load failed', { error: cause });
+                    setError('Erro ao carregar o plano importado');
+                    return { active: null, pending: null };
+                });
+                const workouts = listUpcomingWorkouts(routine, await workoutRepo.getWorkouts(), loadedAt);
+                const upcoming = { getWorkouts: async () => workouts };
+                const nw = await getNextWorkout(upcoming, loadedAt);
                 setNextWorkout(nw);
-                setNextMeal(getNextMeal(meals, loadedAt));
-                setFallbackWorkout(nw ? null : await getNextScheduledWorkout(workoutRepo, loadedAt));
+                setNextMeal(getNextPlannedMeal(routine, meals, loadedAt));
+                setFallbackWorkout(nw ? null : await getNextScheduledWorkout(upcoming, loadedAt));
 
                 const savedInterval = await getItem<number>('water_reminder_interval_ms');
                 if (savedInterval && savedInterval > 0) {

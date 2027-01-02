@@ -12,7 +12,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Workout, WorkoutType, createExercise, createWorkout } from '../../src/domain/entities/Workout';
-import { listRoutineWorkouts } from '../../src/domain/use-cases/routine/ListRoutineWorkouts';
+import { listRoutineWorkouts, withSavedWorkouts } from '../../src/domain/use-cases/routine/ListRoutineWorkouts';
 import { createRoutineRepository } from '../../src/adapters/createRoutineRepository';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Typography as TypographyText } from '../../src/ui/components/Typography';
@@ -113,9 +113,8 @@ export default function WorkoutScreen() {
                 return { active: null, pending: null };
             });
             const planned = listRoutineWorkouts(routine, saved, new Date());
-            const ids = new Set(planned.map((workout) => workout.id));
-            setRoutineIds(ids);
-            setWorkouts(sortWorkoutsByScheduledAt([...planned, ...saved.filter((workout) => !ids.has(workout.id))]));
+            setRoutineIds(new Set(planned.map((workout) => workout.id)));
+            setWorkouts(sortWorkoutsByScheduledAt(withSavedWorkouts(planned, saved)));
         } catch (cause: unknown) {
             console.error('[workout.list] load failed', { error: cause });
             setError('Erro ao carregar treinos');
