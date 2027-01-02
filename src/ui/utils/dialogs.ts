@@ -16,7 +16,7 @@ export function confirmAsync(
     return new Promise((resolve) => {
         Alert.alert(title, message, [
             { text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
-            { text: confirmLabel, style: confirmLabel === 'Excluir' ? 'destructive' : 'default', onPress: () => resolve(true) },
+            { text: confirmLabel, style: ['Excluir', 'Descartar'].includes(confirmLabel) ? 'destructive' : 'default', onPress: () => resolve(true) },
         ]);
     });
 }

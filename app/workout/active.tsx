@@ -6,7 +6,6 @@ import {
     Text,
     TouchableOpacity,
     TextInput,
-    Alert,
     ScrollView,
     useWindowDimensions,
     View
@@ -35,6 +34,7 @@ import { SessionHeader } from '../../src/ui/components/workout/SessionHeader';
 import { QueueAction, SessionQueue } from '../../src/ui/components/workout/SessionQueue';
 import { SessionTopBar } from '../../src/ui/components/workout/SessionTopBar';
 import { Colors, Radius, Spacing, Typography } from '../../src/ui/theme';
+import { confirmAsync } from '../../src/ui/utils/dialogs';
 import { sessionProgress, setTarget } from '../../src/ui/utils/sessionProgress';
 
 const DEFAULT_REST_DURATION = 60;
@@ -325,25 +325,21 @@ export default function ActiveWorkoutScreen() {
         finally { savingSetRef.current = false; }
     }
 
-    function handleDiscard() {
+    async function handleDiscard() {
         if (!session || savingSetRef.current || finishingRef.current) return;
-        const sessionToDiscard = session;
-        Alert.alert('Descartar treino?', 'As séries registradas nesta sessão serão apagadas.', [
-            { text: 'Cancelar', style: 'cancel' },
-            { text: 'Descartar', style: 'destructive', onPress: async () => {
-                try {
-                    await workoutRepo.deleteWorkoutSession(sessionToDiscard.id);
-                    router.replace('/(tabs)/workout');
-                } catch (cause: unknown) {
-                    console.error('[workout] session discard failed', {
-                        workoutId: sessionToDiscard.workoutId,
-                        sessionId: sessionToDiscard.id,
-                        error: cause,
-                    });
-                    setError('Erro ao descartar treino');
-                }
-            } },
-        ]);
+        const confirmed = await confirmAsync('Descartar treino?', 'As séries registradas nesta sessão serão apagadas.', 'Descartar');
+        if (!confirmed) return;
+        try {
+            await workoutRepo.deleteWorkoutSession(session.id);
+            router.replace('/(tabs)/workout');
+        } catch (cause: unknown) {
+            console.error('[workout] session discard failed', {
+                workoutId: session.workoutId,
+                sessionId: session.id,
+                error: cause,
+            });
+            setError('Erro ao descartar treino');
+        }
     }
 
     if (loading) {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 const mockReplace = jest.fn();
 const mockSaveSession = jest.fn(async () => {});
@@ -313,6 +313,21 @@ it('requires explicit confirmation to discard a session', async () => {
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockDeleteSession).not.toHaveBeenCalled();
     alert.mockRestore();
+});
+
+it('discards the session on web after the browser confirmation', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'web');
+    const confirm = jest.fn(() => true);
+    Object.assign(window, { confirm });
+    const screen = render(<ActiveWorkoutScreen />);
+    await waitFor(() => screen.getByText(/^Concluir Série/));
+    fireEvent.press(screen.getByLabelText('Voltar'));
+    fireEvent.press(screen.getByText('Descartar'));
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(tabs)/workout'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Descartar treino?'));
+    expect(mockDeleteSession).toHaveBeenCalledTimes(1);
+    platform.restore();
 });
 
 it('corrects the performed time of a recorded timed set without adding another set', async () => {
