@@ -176,3 +176,16 @@ it('keeps the weight annotation when it precedes an explicit transition-only ann
 it('rejects a rest-only segment without a preceding exercise even if another segment follows', () => {
     expect(() => parseStrictExercises('30s rest + 3x 10 Supino')).toThrow('Prescrição');
 });
+
+it('applies the rest note that closes a description to every exercise', () => {
+    const exercises = parseStrictExercises('3x 10 Supino (7kg) + 3x 12 Remada + 3x 45s Prancha (descanso: 60s / 90s transição)');
+
+    expect(exercises.map((e) => [e.restSecondsBetweenSets, e.restSecondsBeforeNextExercise])).toEqual([[60, 90], [60, 90], [60, 90]]);
+    expect(exercises[2].notes).toBe('45s');
+});
+
+it('keeps each exercise on its own rest when more than one declares it', () => {
+    const exercises = parseStrictExercises('3x 10 Supino (descanso: 20s) + 3x 12 Remada + 3x 12 Crucifixo (descanso: 60s)');
+
+    expect(exercises.map((e) => e.restSecondsBetweenSets)).toEqual([20, null, 60]);
+});

@@ -131,6 +131,9 @@ function parseRestIntervals(text: string): { restSecondsBetweenSets: number | nu
     };
 }
 
+/** Matches a rest note in parentheses that closes the description. */
+const CLOSING_REST_REGEX = /\s*\(\s*((?:rest|descanso|pausa|transi[cç][aã]o)[^()]*)\)$/i;
+
 function parseExerciseSegment(segment: string, sharedSets: number | null): Exercise | null {
     const trimmed = segment.trim();
     if (!trimmed) return null;
@@ -212,7 +215,20 @@ function splitAlternatives(segment: string): string[] {
     return parts;
 }
 
+/** A closing rest note covers every exercise, unless another exercise declares its own rest. */
 export function parseExercises(description: string): Exercise[] {
+    const closing = description.trim().match(CLOSING_REST_REGEX);
+    if (!closing) return parseExerciseList(description);
+
+    const exercises = parseExerciseList(description.trim().replace(CLOSING_REST_REGEX, ''));
+    if (exercises.some((e) => e.restSecondsBetweenSets !== null || e.restSecondsBeforeNextExercise !== null)) {
+        return parseExerciseList(description);
+    }
+    const rest = parseRestIntervals(closing[1]);
+    return exercises.map((exercise) => ({ ...exercise, ...rest }));
+}
+
+function parseExerciseList(description: string): Exercise[] {
     const trimmed = description.trim();
     if (!trimmed) return [];
 
